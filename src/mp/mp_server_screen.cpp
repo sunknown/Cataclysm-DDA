@@ -188,8 +188,11 @@ void mp_server_flush_screen()
     {
         // The seat's input context, for a pad's menu emulation and keyboard.
         // ui_stack_size() reads the stack of the seat that is drawing, since
-        // mp_context points ui_manager at it for this seat's turn.
-        const bool ui_menu = ui_adaptor::ui_stack_size() > 1;
+        // mp_context points ui_manager at it for this seat's turn. Before the
+        // seat is in the game there is no game-screen adaptor underneath, so a
+        // join, language or creation screen counts one, not two: the stack
+        // test said "map" on the very screens a new player must navigate.
+        const bool ui_menu = !mp_session_ui_active( *s ) || ui_adaptor::ui_stack_size() > 1;
         const bool ui_text = ui_manager::ui_text_entry_active();
         if( s->ui_menu_sent < 0 || ( s->ui_menu_sent != 0 ) != ui_menu ||
             s->ui_text_sent < 0 || ( s->ui_text_sent != 0 ) != ui_text ) {
