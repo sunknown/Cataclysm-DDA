@@ -65,9 +65,15 @@ void mp_plan_reset_seat( size_t slot );
 // intent means it has to be committed again.
 bool mp_plan_submit( size_t slot, const mp_plan &plan, std::string &error );
 
+// Commits a seat's item queue as this round's intent: kind `items`, ready, and
+// the queue's estimate as the cost. Called by mp_item_plan_start(), which owns
+// the steps; a bare plan message cannot create one.
+void mp_plan_commit_items( size_t slot );
+
 // The server's estimate of what a plan costs in AP. Negative means the plan
 // cannot be costed (an unsupported or empty plan), which mp_plan_ready()
-// refuses. The client's `plan.cost` is never trusted.
+// refuses. The client's `plan.cost` is never trusted. An `items` plan costs the
+// queue's display estimate, which is never negative while it is running.
 int mp_plan_cost( size_t slot, const mp_plan &plan );
 
 // Drops a seat's plan and readiness. A pass already taken stays: it spent the
@@ -85,6 +91,9 @@ bool mp_plan_ready( size_t slot, std::string &error );
 // Spends everything the seat has left and marks it done for this round.
 void mp_plan_pass( size_t slot );
 
+// True when this seat has committed: a ready or passed plan, or a running item
+// queue. A running queue is committed on its own because the round reset
+// empties the plan slot while the queue spans rounds.
 bool mp_plan_is_ready( size_t slot );
 bool mp_plan_is_passed( size_t slot );
 
@@ -103,8 +112,9 @@ bool mp_plan_is_passed( size_t slot );
 // reference meant to keep a *value* across a plan change is stale.
 const mp_plan &mp_plan_of( size_t slot );
 
-// True when every eligible seat is ready or passed. Ineligible seats are
-// ignored, and an empty eligible set is vacuously complete.
+// True when every eligible seat is ready, passed or running an item queue.
+// Ineligible seats are ignored, and an empty eligible set is vacuously
+// complete.
 bool mp_plan_round_complete( const std::vector<bool> &eligible );
 
 // The reason this seat's last plan was refused or could not run, in words a

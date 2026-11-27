@@ -14,43 +14,17 @@
 #include "map_helpers_tests.h"
 #include "mp/mp_context.h"
 #include "mp/mp_plan.h"
+#include "mp_plan_test_helpers.h"
 #include "mp/mp_resolve.h"
 #include "mp/mp_turn.h"
 #include "player_helpers.h"
 #include "string_formatter.h"
 #include "type_id.h"
 
-namespace
-{
-// Without shoes run_cost adds 16 to a plain step (see move_cost_test.cpp), so
-// the round's "100 AP for a step on pavement" arithmetic only holds for a
-// normally shod avatar.
-const itype_id itype_sneakers( "sneakers" );
-
-// The plan module's state is process-wide and sized from the player slots, so
-// every test starts from the same one-seat world on plain pavement, mirroring
-// coop_turn_test.cpp. The caller owns the restore_active_state that puts the
-// globals back afterwards.
-void setup_plan_test()
-{
-    mp_ensure_player_context();
-    clear_avatar();
-    // A creature left by an earlier case would make a melee plan valid and a
-    // tile entrant, so the fixture starts empty and stays that way.
-    clear_creatures();
-    build_test_map( ter_id( "t_pavement" ) );
-    get_avatar().wear_item( item( itype_sneakers ) );
-    game_test_helper::reset_player_slots();
-    mp_sync_context_count();
-    mp_turn_reset_all();
-    mp_plan_reset_all();
-}
-} // namespace
-
-TEST_CASE( "mp_plan_ready_accepts_a_step_above_the_current_ap", "[mp][ap_debt]" )
+TEST_CASE( "mp_plan_ready_accepts_a_step_above_the_current_ap", "[mp][plan][ap_debt]" )
 {
     restore_active_state restore;
-    setup_plan_test();
+    mp_plan_test::setup_plan_test();
 
     avatar &u = g->player_at( 0 );
     const tripoint_bub_ms start = u.pos_bub();
@@ -84,10 +58,10 @@ TEST_CASE( "mp_plan_ready_accepts_a_step_above_the_current_ap", "[mp][ap_debt]" 
     CHECK( u.get_moves() == 100 - cost );
 }
 
-TEST_CASE( "a_plan_starts_with_any_moves_left", "[mp][ap_debt]" )
+TEST_CASE( "a_plan_starts_with_any_moves_left", "[mp][plan][ap_debt]" )
 {
     restore_active_state restore;
-    setup_plan_test();
+    mp_plan_test::setup_plan_test();
 
     avatar &u = g->player_at( 0 );
     mp_plan p;
@@ -117,10 +91,10 @@ TEST_CASE( "a_plan_starts_with_any_moves_left", "[mp][ap_debt]" )
     CHECK( u.get_moves() == -1 );
 }
 
-TEST_CASE( "a_melee_plan_starts_with_one_move_left", "[mp][ap_debt]" )
+TEST_CASE( "a_melee_plan_starts_with_one_move_left", "[mp][plan][ap_debt]" )
 {
     restore_active_state restore;
-    setup_plan_test();
+    mp_plan_test::setup_plan_test();
 
     avatar &u = g->player_at( 0 );
     spawn_test_monster( "mon_zombie", u.pos_bub() + tripoint::east );
@@ -138,10 +112,10 @@ TEST_CASE( "a_melee_plan_starts_with_one_move_left", "[mp][ap_debt]" )
     CHECK( u.get_moves() == 1 );
 }
 
-TEST_CASE( "a_ready_plan_does_not_run_once_the_ap_is_gone", "[mp][ap_debt]" )
+TEST_CASE( "a_ready_plan_does_not_run_once_the_ap_is_gone", "[mp][plan][ap_debt]" )
 {
     restore_active_state restore;
-    setup_plan_test();
+    mp_plan_test::setup_plan_test();
 
     avatar &u = g->player_at( 0 );
     const tripoint_bub_ms start = u.pos_bub();
@@ -162,10 +136,10 @@ TEST_CASE( "a_ready_plan_does_not_run_once_the_ap_is_gone", "[mp][ap_debt]" )
     CHECK_FALSE( mp_plan_error( 0 ).empty() );
 }
 
-TEST_CASE( "mp_plan_pass_spends_the_positive_remainder_only", "[mp][ap_debt]" )
+TEST_CASE( "mp_plan_pass_spends_the_positive_remainder_only", "[mp][plan][ap_debt]" )
 {
     restore_active_state restore;
-    setup_plan_test();
+    mp_plan_test::setup_plan_test();
 
     avatar &u = g->player_at( 0 );
     mp_plan pass;
@@ -200,10 +174,10 @@ TEST_CASE( "mp_plan_pass_spends_the_positive_remainder_only", "[mp][ap_debt]" )
     CHECK( mp_plan_of( 0 ).kind == mp_plan_kind::none );
 }
 
-TEST_CASE( "a_cancel_keeps_the_pass_and_its_price", "[mp][ap_debt]" )
+TEST_CASE( "a_cancel_keeps_the_pass_and_its_price", "[mp][plan][ap_debt]" )
 {
     restore_active_state restore;
-    setup_plan_test();
+    mp_plan_test::setup_plan_test();
 
     avatar &u = g->player_at( 0 );
     u.set_moves( 120 );
@@ -233,10 +207,10 @@ TEST_CASE( "a_cancel_keeps_the_pass_and_its_price", "[mp][ap_debt]" )
     CHECK( mp_plan_submit( 0, p, err ) );
 }
 
-TEST_CASE( "mp_plan_round_completes_only_for_eligible_seats", "[mp]" )
+TEST_CASE( "mp_plan_round_completes_only_for_eligible_seats", "[mp][plan]" )
 {
     restore_active_state restore;
-    setup_plan_test();
+    mp_plan_test::setup_plan_test();
 
     avatar &b = g->add_player_slot();
     b.set_body();
@@ -272,10 +246,10 @@ TEST_CASE( "mp_plan_round_completes_only_for_eligible_seats", "[mp]" )
     CHECK( mp_plan_round_complete( nobody ) );
 }
 
-TEST_CASE( "mp_plan_submit_validates_and_cancel_clears_ready", "[mp]" )
+TEST_CASE( "mp_plan_submit_validates_and_cancel_clears_ready", "[mp][plan]" )
 {
     restore_active_state restore;
-    setup_plan_test();
+    mp_plan_test::setup_plan_test();
 
     avatar &u = g->player_at( 0 );
     u.set_moves( 100 );
@@ -331,10 +305,10 @@ TEST_CASE( "mp_plan_submit_validates_and_cancel_clears_ready", "[mp]" )
     CHECK( err == "invalid plan" );
 }
 
-TEST_CASE( "a_plan_into_a_closed_door_is_priced_at_the_opening", "[mp]" )
+TEST_CASE( "a_plan_into_a_closed_door_is_priced_at_the_opening", "[mp][plan]" )
 {
     restore_active_state restore;
-    setup_plan_test();
+    mp_plan_test::setup_plan_test();
 
     avatar &u = g->player_at( 0 );
     const tripoint_bub_ms target = u.pos_bub() + tripoint_rel_ms::east;
@@ -366,10 +340,10 @@ TEST_CASE( "a_plan_into_a_closed_door_is_priced_at_the_opening", "[mp]" )
     CHECK( u.get_moves() == 50 - u.get_speed() );
 }
 
-TEST_CASE( "mp_plan_of_reads_are_copied_to_outlive_the_slot_table", "[mp]" )
+TEST_CASE( "mp_plan_of_reads_are_copied_to_outlive_the_slot_table", "[mp][plan]" )
 {
     restore_active_state restore;
-    setup_plan_test();
+    mp_plan_test::setup_plan_test();
 
     avatar &a = g->player_at( 0 );
     a.set_moves( 100 );
@@ -407,10 +381,10 @@ TEST_CASE( "mp_plan_of_reads_are_copied_to_outlive_the_slot_table", "[mp]" )
     CHECK( first.seq == 1 );
 }
 
-TEST_CASE( "mp_plan_resets_keep_round_tick_and_seat_scopes_apart", "[mp][ap_debt]" )
+TEST_CASE( "mp_plan_resets_keep_round_tick_and_seat_scopes_apart", "[mp][plan][ap_debt]" )
 {
     restore_active_state restore;
-    setup_plan_test();
+    mp_plan_test::setup_plan_test();
 
     avatar &u = g->player_at( 0 );
     u.set_moves( 100 );

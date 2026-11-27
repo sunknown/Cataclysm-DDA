@@ -387,6 +387,10 @@ void mp_apply_plan( avatar &ava, const mp_plan &plan )
                 mp_plan_set_error( slot, "not in this phase" );
             }
             return;
+        case mp_plan_kind::items:
+            // The queue executor owns item steps; this plan is only their
+            // intent, so applying it directly spends nothing.
+            return;
     }
 }
 

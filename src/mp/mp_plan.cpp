@@ -1,6 +1,7 @@
 #if defined( MULTIPLAYER )
 
 #include "mp/mp_plan.h"
+#include "mp/mp_item_plan.h"
 #include "mp/mp_turn.h"
 
 #include <algorithm>
@@ -87,6 +88,9 @@ void mp_plan_reset_all()
 {
     g_slots.assign( g->player_slot_count(), mp_plan_slot() );
     g_phase = mp_round_phase::planning;
+    // A session start has no queue: the steps name items in a world that is
+    // about to be re-read.
+    mp_item_plan_reset_all();
 }
 
 void mp_plan_reset_round()
@@ -119,6 +123,9 @@ void mp_plan_reset_seat( const size_t slot )
         return;
     }
     g_slots[slot] = mp_plan_slot();
+    // A reused seat is a new identity: the old character's queued item steps
+    // name its items and must not run for the newcomer.
+    mp_item_plan_reset_seat( slot );
 }
 
 bool mp_plan_submit( const size_t slot, const mp_plan &plan, std::string &error )
@@ -166,6 +173,11 @@ bool mp_plan_submit( const size_t slot, const mp_plan &plan, std::string &error 
             // Accepted here; the resolver is the one that decides whether the
             // kind is meaningful in this phase.
             break;
+        case mp_plan_kind::items:
+            // The steps are the plan, and only the inventory queue holds
+            // them. A bare plan message has none.
+            error = "item plans start from the inventory";
+            return false;
     }
 
     mp_plan_slot &entry = g_slots[slot];
@@ -175,6 +187,20 @@ bool mp_plan_submit( const size_t slot, const mp_plan &plan, std::string &error 
     // A new intent supersedes the last refusal reason.
     entry.error.clear();
     return true;
+}
+
+void mp_plan_commit_items( const size_t slot )
+{
+    ensure_sized();
+    if( !seat_exists( slot ) ) {
+        return;
+    }
+    mp_plan_slot &entry = g_slots[slot];
+    entry.plan = mp_plan();
+    entry.plan.kind = mp_plan_kind::items;
+    entry.ready = true;
+    entry.passed = false;
+    entry.error.clear();
 }
 
 int mp_plan_cost( const size_t slot, const mp_plan &plan )
@@ -200,6 +226,11 @@ int mp_plan_cost( const size_t slot, const mp_plan &plan )
                 return g->player_at( slot ).get_speed();
             }
             return move_cost( slot, plan );
+        case mp_plan_kind::items:
+            if( !seat_exists( slot ) ) {
+                return -1;
+            }
+            return std::max( 0, mp_item_plan_cost( slot ) );
         case mp_plan_kind::melee: {
             if( !seat_exists( slot ) ) {
                 return -1;
@@ -276,7 +307,10 @@ void mp_plan_pass( const size_t slot )
 bool mp_plan_is_ready( const size_t slot )
 {
     ensure_sized();
-    return seat_exists( slot ) && g_slots[slot].ready;
+    // A running item queue is committed on its own: the round reset empties the
+    // plan slot, and the queue is what the resolver and the party go on seeing.
+    return seat_exists( slot ) &&
+           ( g_slots[slot].ready || mp_item_plan_is_running( slot ) );
 }
 
 bool mp_plan_is_passed( const size_t slot )
@@ -302,7 +336,9 @@ bool mp_plan_round_complete( const std::vector<bool> &eligible )
         if( !eligible[i] ) {
             continue;
         }
-        if( !seat_exists( i ) || ( !g_slots[i].ready && !g_slots[i].passed ) ) {
+        if( !seat_exists( i ) ||
+            ( !g_slots[i].ready && !g_slots[i].passed &&
+              !mp_item_plan_is_running( i ) ) ) {
             return false;
         }
     }

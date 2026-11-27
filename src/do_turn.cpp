@@ -53,6 +53,7 @@
 #include "mission.h"
 #include "monster.h"
 #include "mp/mp_context.h"
+#include "mp/mp_item_plan.h"
 #include "mp/mp_mode.h"
 #include "mp/mp_plan.h"
 #include "mp/mp_resolve.h"
@@ -658,6 +659,40 @@ void world_turn_rest()
     m.invalidate_visibility_cache();
 }
 
+// The item queue's typed step, built once here. Past this point the wire DTO
+// is forgotten: ids stay integers and the action stays an enum, so no copy
+// reinterprets the step or mints a fresh item UID.
+#if defined(MP_SERVER) && defined(MULTIPLAYER)
+aim_action_choices item_choices_from_wire( const mp_inventory_choices &in )
+{
+    aim_action_choices out;
+    out.wear_instead_of_wield = in.wear_instead_of_wield;
+    out.spill_contents = in.spill_contents;
+    out.confirm_favorites = in.confirm_favorites;
+    out.move_as_much = in.move_as_much;
+    out.thief = in.thief;
+    out.ammo = in.ammo;
+    out.action_id = in.action_id;
+    out.action_params = in.action_params;
+    return out;
+}
+
+bool item_step_from_wire( const mp_inventory_step &in, mp_item_step &out )
+{
+    out.step_id = in.step_id;
+    out.item = in.item_uid;
+    if( !mp_item_action_from_name( in.action, out.action ) ) {
+        return false;
+    }
+    out.source.id = in.source;
+    out.destination.id = in.destination;
+    out.quantity = in.quantity;
+    out.choices = item_choices_from_wire( in.choices );
+    out.label = in.label;
+    return true;
+}
+#endif // MP_SERVER && MULTIPLAYER
+
 } // namespace
 
 void mon_tick_pre()
@@ -1153,7 +1188,10 @@ bool game::do_turn()
             if( mp_coop_active() && mp_player_is_away( control_slot ) &&
                 ( control.kind == mp_control_kind::plan ||
                   control.kind == mp_control_kind::plan_ready ||
-                  control.kind == mp_control_kind::plan_pass ) ) {
+                  control.kind == mp_control_kind::plan_pass ||
+                  control.kind == mp_control_kind::inventory_plan ||
+                  control.kind == mp_control_kind::inventory_start ||
+                  control.kind == mp_control_kind::inventory_cancel ) ) {
                 mp_return_from_away( control_slot );
             }
             switch( control.kind ) {
@@ -1216,6 +1254,46 @@ bool game::do_turn()
                     break;
                 case mp_control_kind::plan_pass:
                     mp_plan_pass( control_slot );
+                    break;
+                case mp_control_kind::inventory_plan: {
+                    if( control.inventory_plan.steps.size() > MP_INVENTORY_MAX_STEPS ) {
+                        // The wire reader bounds this too; refusing here keeps
+                        // an in-process caller on the same limit.
+                        mp_plan_set_error( control_slot, "too many steps" );
+                        break;
+                    }
+                    std::vector<mp_item_step> steps;
+                    steps.reserve( control.inventory_plan.steps.size() );
+                    std::string error;
+                    for( const mp_inventory_step &wire : control.inventory_plan.steps ) {
+                        mp_item_step step;
+                        if( !item_step_from_wire( wire, step ) ) {
+                            error = "unknown action \"" + wire.action + "\"";
+                            break;
+                        }
+                        steps.push_back( std::move( step ) );
+                    }
+                    if( error.empty() ) {
+                        mp_item_plan_submit( control_slot, steps, error );
+                    }
+                    if( !error.empty() ) {
+                        mp_plan_set_error( control_slot, error );
+                    }
+                    break;
+                }
+                case mp_control_kind::inventory_start: {
+                    std::string error;
+                    if( !mp_item_plan_start( control_slot, error ) ) {
+                        mp_plan_set_error( control_slot, error );
+                    }
+                    break;
+                }
+                case mp_control_kind::inventory_cancel:
+                    mp_item_plan_cancel( control_slot );
+                    if( !mp_plan_is_ready( control_slot ) &&
+                        !mp_plan_is_passed( control_slot ) ) {
+                        mp_plan_set_phase( mp_round_phase::planning );
+                    }
                     break;
                 default:
                     break;

@@ -181,6 +181,8 @@ const char *plan_kind_to_string( const mp_plan_kind kind )
             return "interact";
         case mp_plan_kind::pass:
             return "pass";
+        case mp_plan_kind::items:
+            return "items";
     }
     return "none";
 }
@@ -201,6 +203,8 @@ bool string_to_plan_kind( const std::string &text, mp_plan_kind &out )
         out = mp_plan_kind::interact;
     } else if( text == "pass" ) {
         out = mp_plan_kind::pass;
+    } else if( text == "items" ) {
+        out = mp_plan_kind::items;
     } else {
         return false;
     }

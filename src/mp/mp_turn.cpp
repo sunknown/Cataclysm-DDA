@@ -13,6 +13,7 @@
 #include "map.h"
 #include "monster.h"
 #include "mp/mp_context.h"
+#include "mp/mp_item_plan.h"
 #include "mp/mp_plan.h"
 #include "mp/mp_resolve.h"
 #include "mp/mp_tether.h"
@@ -221,6 +222,10 @@ void mp_set_away( const size_t slot, const bool away )
 #if defined( MULTIPLAYER )
     if( away ) {
         mp_plan_cancel( slot );
+        // A queued multi-round item plan belongs to a player who is still at
+        // the table; nobody is watching it, and an activity it started is not
+        // the queue. The steps go with the movement intent.
+        mp_item_plan_reset_seat( slot );
     }
 #endif
 }
@@ -242,6 +247,18 @@ void mp_set_disconnected( const size_t slot, const bool disconnected )
     if( slot < g_disconnected.size() ) {
         g_disconnected[slot] = disconnected;
     }
+    // A lost client is not at the table either: no queued item step may run
+    // for a seat nobody is watching, and the seat may be reused. Reconnecting
+    // sets the flag back and leaves the (already empty) queue alone.
+#if defined( MULTIPLAYER )
+    if( disconnected ) {
+        // A committed item intent without its queue would leave the round
+        // waiting on a plan that can never run; the movement intent goes the
+        // same way.
+        mp_plan_cancel( slot );
+        mp_item_plan_reset_seat( slot );
+    }
+#endif
 }
 
 bool mp_player_is_disconnected( const size_t slot )

@@ -184,6 +184,9 @@ enum class mp_plan_kind : uint8_t {
     use_item,
     interact,
     pass,
+    // A multi-round native-AIM queue. It is committed through
+    // mp_item_plan_start(); `mp_plan_cost` publishes the queue's estimate.
+    items,
 };
 
 struct mp_plan_msg {
