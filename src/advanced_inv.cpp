@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "activity_actor_definitions.h"
+#include "aim_action.h"
 #include "advanced_inv_area.h"
 #include "advanced_inv_listitem.h"
 #include "advanced_inv_pagination.h"
@@ -1204,6 +1205,18 @@ bool advanced_inventory::move_all_items()
         return false;
     }
 
+    aim_area_ref action_source;
+    action_source.area = spane.get_area();
+    action_source.pos = sarea.pos;
+    action_source.in_vehicle = spane.in_vehicle();
+    action_source.container = spane.container;
+
+    aim_area_ref action_destination;
+    action_destination.area = dpane.get_area();
+    action_destination.pos = darea.pos;
+    action_destination.in_vehicle = dpane.in_vehicle();
+    action_destination.container = dpane.container;
+
     if( dpane.get_area() == AIM_CONTAINER ) {
         if( dpane.container ) {
             drop_locations items_to_insert;
@@ -1213,54 +1226,52 @@ bool advanced_inventory::move_all_items()
             }
             do_return_entry();
 
-            const insert_item_activity_actor act( dpane.container, items_to_insert );
-            player_character.assign_activity( act );
+            std::string error;
+            if( !aim_action_start_items( player_character, aim_action_kind::transfer,
+                                         items_to_insert, action_source, action_destination, error ) ) {
+                popup_getkey( error.c_str() );
+            }
         }
     } else if( spane.get_area() == AIM_INVENTORY || spane.get_area() == AIM_WORN ) {
-        const tripoint_rel_ms placement = darea.off;
-        // in case there is vehicle cargo space at dest but the player wants to drop to ground
-        const bool force_ground = !dpane.in_vehicle();
-
-        do_return_entry();
-
-        const drop_activity_actor act( pane_items, placement, force_ground );
-        player_character.assign_activity( act );
-    } else if( dpane.get_area() == AIM_INVENTORY ) {
-        std::vector<item_location> target_items;
-        std::vector<int> quantities;
-        target_items.reserve( pane_items.size() );
-        quantities.reserve( pane_items.size() );
+        drop_locations items_to_drop;
         for( const drop_or_stash_item_info &drop : pane_items ) {
-            target_items.emplace_back( drop.loc() );
-            // quantity of 0 means move all
-            quantities.emplace_back( 0 );
+            items_to_drop.emplace_back( drop.loc(), drop.count() );
         }
 
         do_return_entry();
 
-        const pickup_activity_actor act( target_items, quantities, player_character.pos_bub(), false );
-        player_character.assign_activity( act );
+        std::string error;
+        if( !aim_action_start_items( player_character, aim_action_kind::drop,
+                                     items_to_drop, action_source, action_destination, error ) ) {
+            popup_getkey( error.c_str() );
+        }
+    } else if( dpane.get_area() == AIM_INVENTORY ) {
+        drop_locations items_to_pick;
+        for( const drop_or_stash_item_info &drop : pane_items ) {
+            items_to_pick.emplace_back( drop.loc(), drop.count() );
+        }
+
+        do_return_entry();
+
+        std::string error;
+        if( !aim_action_start_items( player_character, aim_action_kind::transfer,
+                                     items_to_pick, action_source, action_destination, error ) ) {
+            popup_getkey( error.c_str() );
+        }
     } else {
         // Vehicle and map destinations are handled the same.
-
-        // Stash the destination
-        const tripoint_rel_ms relative_destination = darea.off;
-
-        std::vector<item_location> target_items;
-        std::vector<int> quantities;
-        target_items.reserve( pane_items.size() );
-        quantities.reserve( pane_items.size() );
+        drop_locations items_to_move;
         for( const drop_or_stash_item_info &drop : pane_items ) {
-            target_items.emplace_back( drop.loc() );
-            // quantity of 0 means move all
-            quantities.emplace_back( 0 );
+            items_to_move.emplace_back( drop.loc(), drop.count() );
         }
 
         do_return_entry();
 
-        const move_items_activity_actor act( target_items, quantities, dpane.in_vehicle(),
-                                             relative_destination );
-        player_character.assign_activity( act );
+        std::string error;
+        if( !aim_action_start_items( player_character, aim_action_kind::transfer,
+                                     items_to_move, action_source, action_destination, error ) ) {
+            popup_getkey( error.c_str() );
+        }
     }
 
     return true;
@@ -1485,7 +1496,7 @@ void advanced_inventory::change_square( const aim_location changeSquare,
 
 void advanced_inventory::start_activity(
     const aim_location destarea,
-    const aim_location /*srcarea*/,
+    const aim_location srcarea,
     advanced_inv_listitem *sitem, int &amount_to_move,
     const bool from_vehicle, const bool to_vehicle ) const
 {
@@ -1535,18 +1546,25 @@ void advanced_inventory::start_activity(
         } else if( destarea == AIM_WIELD ) {
             player_character.assign_activity(
                 wield_activity_actor( target_items.front(), quantities.front() ) );
-        } else if( destarea == AIM_INVENTORY ) {
-            const std::optional<tripoint_bub_ms> starting_pos = from_vehicle
-                    ? std::nullopt
-                    : std::optional<tripoint_bub_ms>( player_character.pos_bub() );
-            const pickup_activity_actor act( target_items, quantities, starting_pos, false );
-            player_character.assign_activity( act );
         } else {
-            // Stash the destination
-            const tripoint_rel_ms relative_destination = squares[destarea].off;
+            aim_area_ref source;
+            source.area = srcarea;
+            source.pos = squares[srcarea].pos;
+            source.in_vehicle = from_vehicle;
+            aim_area_ref destination;
+            destination.area = destarea;
+            destination.pos = squares[destarea].pos;
+            destination.in_vehicle = to_vehicle;
 
-            const move_items_activity_actor act( target_items, quantities, to_vehicle, relative_destination );
-            player_character.assign_activity( act );
+            drop_locations items;
+            for( size_t i = 0; i < target_items.size(); ++i ) {
+                items.emplace_back( target_items[i], quantities[i] );
+            }
+            std::string error;
+            if( !aim_action_start_items( player_character, aim_action_kind::transfer,
+                                         items, source, destination, error ) ) {
+                debugmsg( error );
+            }
         }
     } else {
         if( !panes[dest].container.get_item() ) {
@@ -1598,8 +1616,19 @@ void advanced_inventory::start_activity(
             }
         }
 
-        const insert_item_activity_actor act( panes[dest].container, target_inserts, false, false );
-        player_character.assign_activity( act );
+        aim_area_ref source;
+        source.area = srcarea;
+        source.pos = squares[srcarea].pos;
+        source.in_vehicle = from_vehicle;
+        aim_area_ref destination;
+        destination.area = AIM_CONTAINER;
+        destination.container = panes[dest].container;
+        destination.pos = panes[dest].container.pos_bub( get_map() );
+        std::string error;
+        if( !aim_action_start_items( player_character, aim_action_kind::transfer,
+                                     target_inserts, source, destination, error ) ) {
+            debugmsg( error );
+        }
     }
 }
 
@@ -1736,10 +1765,7 @@ bool advanced_inventory::action_move_item( advanced_inv_listitem *sitem,
                     do_return_entry();
                     start_activity( destarea, srcarea, sitem, amount_to_move, from_vehicle, to_vehicle );
                 } else {
-                    const tripoint_rel_ms placement = squares[destarea].off;
-                    // incase there is vehicle cargo space at dest but the player wants to drop to ground
-                    const bool force_ground = !to_vehicle;
-                    std::vector<drop_or_stash_item_info> to_drop;
+                    drop_locations to_drop;
 
                     int remaining_amount = amount_to_move;
                     for( const item_location &itm : sitem->items ) {
@@ -1752,8 +1778,19 @@ bool advanced_inventory::action_move_item( advanced_inv_listitem *sitem,
                         remaining_amount -= move_amount;
                     }
 
-                    const drop_activity_actor act( to_drop, placement, force_ground );
-                    player_character.assign_activity( act );
+                    aim_area_ref source;
+                    source.area = srcarea;
+                    source.pos = squares[srcarea].pos;
+                    source.in_vehicle = from_vehicle;
+                    aim_area_ref destination;
+                    destination.area = destarea;
+                    destination.pos = squares[destarea].pos;
+                    destination.in_vehicle = to_vehicle;
+                    std::string error;
+                    if( !aim_action_start_items( player_character, aim_action_kind::drop,
+                                                 to_drop, source, destination, error ) ) {
+                        popup_getkey( error.c_str() );
+                    }
                 }
             }
         }
