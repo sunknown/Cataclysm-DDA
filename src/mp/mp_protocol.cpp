@@ -229,11 +229,24 @@ bool read_event( const JsonObject &obj, input_event &ev )
     return true;
 }
 
+// Writes a member that is a plain array of strings; the pad's ring labels are
+// the only such control message.
+void write_string_array( JsonOut &jo, const char *const member,
+                         const std::vector<std::string> &values )
+{
+    jo.member( member );
+    jo.start_array();
+    for( const std::string &value : values ) {
+        jo.write( value );
+    }
+    jo.end_array();
+}
+
 // Writes a `lines` member: a nested array of {t,c} runs. The log snapshot and
 // the describe answer share the run shape because the client draws both with
 // the same palette and wrapping rules.
 void write_lines( JsonOut &jo, const char *const member,
-                      const std::vector<mp_log_line> &lines )
+                  const std::vector<mp_log_line> &lines )
 {
     jo.member( member );
     jo.start_array();
@@ -403,8 +416,8 @@ std::string mp_control_to_json( const mp_control &msg )
             jo.member( "text", msg.ui.text );
             break;
         case mp_control_kind::wheel:
-            write_lines( jo, "l", msg.wheel.l );
-            write_lines( jo, "r", msg.wheel.r );
+            write_string_array( jo, "l", msg.wheel.l );
+            write_string_array( jo, "r", msg.wheel.r );
             break;
     }
     jo.end_object();

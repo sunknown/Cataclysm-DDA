@@ -251,8 +251,11 @@ struct mp_control_ui {
 };
 
 struct mp_control_wheel {
-    std::vector<std::string> l;
-    std::vector<std::string> r;
+    // Fixed shape: eight sectors per ring, north first. The reader rejects any
+    // other size, so the defaults are what a message looks like before it is
+    // filled.
+    std::vector<std::string> l = std::vector<std::string>( 8, "None" );
+    std::vector<std::string> r = std::vector<std::string>( 8, "None" );
 };
 
 // One control message. Only the member matching `kind` is meaningful; this is
