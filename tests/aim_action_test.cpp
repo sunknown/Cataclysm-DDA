@@ -31,6 +31,7 @@ static const itype_id itype_test_glockmag( "test_glockmag" );
 static const itype_id itype_test_multimag_aux_gun( "test_multimag_aux_gun" );
 static const itype_id itype_test_multimag_gun( "test_multimag_gun" );
 static const itype_id itype_test_multimag_gun_integral_ammo( "test_multimag_gun_integral_ammo" );
+static const itype_id itype_test_liquid_1ml( "test_liquid_1ml" );
 static const itype_id itype_test_rock( "test_rock" );
 static const itype_id itype_test_watertight_open_sealed_container_250ml(
     "test_watertight_open_sealed_container_250ml" );
@@ -38,6 +39,8 @@ static const itype_id itype_glockmag( "glockmag" );
 static const itype_id itype_9mm( "9mm" );
 static const itype_id itype_battery( "battery" );
 static const itype_id itype_heavy_battery_cell( "heavy_battery_cell" );
+static const itype_id itype_bottle_plastic( "bottle_plastic" );
+static const itype_id itype_water( "water" );
 
 static const activity_id ACT_READ( "ACT_READ" );
 static const activity_id ACT_RELOAD( "ACT_RELOAD" );
@@ -76,6 +79,15 @@ static aim_area_ref aim_worn_ref()
     aim_area_ref ref;
     ref.id = "worn";
     ref.area = AIM_WORN;
+    ref.pos = get_avatar().pos_bub();
+    return ref;
+}
+
+static aim_area_ref aim_wield_ref()
+{
+    aim_area_ref ref;
+    ref.id = "wielded";
+    ref.area = AIM_WIELD;
     ref.pos = get_avatar().pos_bub();
     return ref;
 }
@@ -640,4 +652,163 @@ TEST_CASE( "aim_available_actions_resolves_non_active_seat_location", "[aim][act
     const aim_action_entry *wield_entry = aim_find_entry( entries, "wield" );
     REQUIRE( wield_entry );
     CHECK( wield_entry->available );
+}
+
+TEST_CASE( "aim_action_plan_refuses_non_owned_equipment", "[aim][action]" )
+{
+    avatar &u = aim_setup();
+    item_location rock = u.i_add( item( itype_test_rock ) );
+    REQUIRE( rock );
+    rock->set_owner( faction_id( "free_merchants" ) );
+
+    aim_action_request req;
+    req.action = aim_action_kind::wield;
+    req.item = rock->uid().get_value();
+    req.source = aim_inventory_ref();
+    req.destination = aim_wield_ref();
+    req.quantity = 1;
+
+    ret_val<void> plan = aim_action_validate( u, req );
+    CHECK_FALSE( plan.success() );
+    CHECK( plan.str().find( "belongs to someone else" ) != std::string::npos );
+
+    std::string error;
+    CHECK_FALSE( aim_action_start( u, req, error ) );
+    CHECK( error.find( "belongs to someone else" ) != std::string::npos );
+
+    ret_val<void> interactive = aim_action_validate( u, req, true );
+    INFO( interactive.str() );
+    REQUIRE( interactive.success() );
+    REQUIRE( aim_action_start( u, req, error, true ) );
+    CHECK( u.activity.id() == ACT_WIELD );
+    u.cancel_activity();
+
+    const std::vector<aim_action_entry> entries = aim_available_actions( u, rock->uid() );
+    const aim_action_entry *wield = aim_find_entry( entries, "wield" );
+    REQUIRE( wield );
+    CHECK_FALSE( wield->available );
+}
+
+TEST_CASE( "aim_action_plan_refuses_liquid_unload", "[aim][action]" )
+{
+    avatar &u = aim_setup();
+    item source( itype_bottle_plastic );
+    item liquid( itype_test_liquid_1ml );
+    liquid.charges = 5;
+    REQUIRE( source.put_in( liquid, pocket_type::CONTAINER ).success() );
+    item_location src = u.i_add( source );
+    REQUIRE( src );
+
+    aim_action_request req;
+    req.action = aim_action_kind::unload;
+    req.item = src->uid().get_value();
+    req.source = aim_inventory_ref();
+    req.destination = aim_inventory_ref();
+    req.quantity = 1;
+
+    ret_val<void> plan = aim_action_validate( u, req );
+    CHECK_FALSE( plan.success() );
+    CHECK( plan.str().find( "liquid or gas" ) != std::string::npos );
+
+    ret_val<void> interactive = aim_action_validate( u, req, true );
+    INFO( interactive.str() );
+    REQUIRE( interactive.success() );
+
+    const std::vector<aim_action_entry> entries = aim_available_actions( u, src->uid() );
+    const aim_action_entry *unload = aim_find_entry( entries, "unload" );
+    REQUIRE( unload );
+    CHECK_FALSE( unload->available );
+}
+
+TEST_CASE( "aim_action_plan_refuses_full_unload_destination", "[aim][action]" )
+{
+    avatar &u = aim_setup();
+    item source( itype_test_backpack );
+    REQUIRE( source.put_in( item( itype_test_rock ),
+                            pocket_type::CONTAINER ).success() );
+    item_location src = u.i_add( source );
+    REQUIRE( src );
+
+    item full_can( itype_bottle_plastic );
+    item liquid( itype_test_liquid_1ml );
+    liquid.charges = 400;
+    REQUIRE( full_can.put_in( liquid, pocket_type::CONTAINER ).success() );
+    item_location dest = u.i_add( full_can );
+    REQUIRE( dest );
+
+    aim_action_request req;
+    req.action = aim_action_kind::unload;
+    req.item = src->uid().get_value();
+    req.source = aim_inventory_ref();
+    req.destination.area = AIM_CONTAINER;
+    req.destination.container = dest;
+    req.destination.pos = dest.pos_bub( get_map() );
+    req.quantity = 1;
+
+    ret_val<void> plan = aim_action_validate( u, req );
+    CHECK_FALSE( plan.success() );
+    CHECK_FALSE( plan.str().empty() );
+
+    ret_val<void> interactive = aim_action_validate( u, req, true );
+    INFO( interactive.str() );
+    REQUIRE( interactive.success() );
+}
+
+TEST_CASE( "aim_action_plan_refuses_frozen_pickup", "[aim][action]" )
+{
+    avatar &u = aim_setup();
+    map &here = get_map();
+    const tripoint_bub_ms pos = u.pos_bub();
+
+    item water( itype_water );
+    water.set_item_temperature( water.get_freeze_point() );
+    REQUIRE( water.is_frozen_liquid() );
+    item &spawned = here.add_item_or_charges( pos, water );
+
+    aim_action_request req;
+    req.action = aim_action_kind::transfer;
+    req.item = spawned.uid().get_value();
+    req.source = aim_ref( AIM_CENTER, pos );
+    req.destination = aim_inventory_ref();
+    req.quantity = 1;
+    req.choices.move_as_much = true;
+
+    ret_val<void> plan = aim_action_validate( u, req );
+    CHECK_FALSE( plan.success() );
+    CHECK( plan.str().find( "frozen" ) != std::string::npos );
+
+    ret_val<void> interactive = aim_action_validate( u, req, true );
+    INFO( interactive.str() );
+    REQUIRE( interactive.success() );
+}
+
+TEST_CASE( "aim_action_plan_refuses_liquid_spill_pickup", "[aim][action]" )
+{
+    avatar &u = aim_setup();
+    map &here = get_map();
+    const tripoint_bub_ms pos = u.pos_bub();
+
+    item can( itype_test_watertight_open_sealed_container_250ml );
+    item liquid( itype_test_liquid_1ml );
+    liquid.charges = 5;
+    REQUIRE( can.put_in( liquid, pocket_type::CONTAINER ).success() );
+    REQUIRE( can.is_bucket_nonempty() );
+    item &spawned = here.add_item_or_charges( pos, can );
+
+    aim_action_request req;
+    req.action = aim_action_kind::transfer;
+    req.item = spawned.uid().get_value();
+    req.source = aim_ref( AIM_CENTER, pos );
+    req.destination = aim_inventory_ref();
+    req.quantity = 1;
+    req.choices.spill_contents = true;
+    req.choices.move_as_much = true;
+
+    ret_val<void> plan = aim_action_validate( u, req );
+    CHECK_FALSE( plan.success() );
+    CHECK( plan.str().find( "liquid or gas" ) != std::string::npos );
+
+    ret_val<void> interactive = aim_action_validate( u, req, true );
+    INFO( interactive.str() );
+    REQUIRE( interactive.success() );
 }

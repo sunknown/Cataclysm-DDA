@@ -1177,7 +1177,7 @@ bool advanced_inventory::move_all_items()
         req.choices.spill_contents = true;
         req.choices.thief = true;
         req.choices.move_as_much = !limitation.empty();
-        ret_val<void> valid = aim_action_validate( player_character, req );
+        ret_val<void> valid = aim_action_validate( player_character, req, true );
         if( !valid.success() ) {
             popup_getkey( "%s", valid.str() );
             return false;
@@ -1195,7 +1195,8 @@ bool advanced_inventory::move_all_items()
 
             std::string error;
             if( !aim_action_start_items( player_character, aim_action_kind::transfer,
-                                         items_to_insert, action_source, action_destination, error, true ) ) {
+                                         items_to_insert, action_source, action_destination, error, true,
+                                         true ) ) {
                 popup_getkey( "%s", error );
             }
         }
@@ -1209,7 +1210,8 @@ bool advanced_inventory::move_all_items()
 
         std::string error;
         if( !aim_action_start_items( player_character, aim_action_kind::drop,
-                                     items_to_drop, action_source, action_destination, error ) ) {
+                                     items_to_drop, action_source, action_destination, error, false,
+                                     true ) ) {
             popup_getkey( "%s", error );
         }
     } else if( dpane.get_area() == AIM_INVENTORY ) {
@@ -1222,7 +1224,8 @@ bool advanced_inventory::move_all_items()
 
         std::string error;
         if( !aim_action_start_items( player_character, aim_action_kind::transfer,
-                                     items_to_pick, action_source, action_destination, error ) ) {
+                                     items_to_pick, action_source, action_destination, error, false,
+                                     true ) ) {
             popup_getkey( "%s", error );
         }
     } else {
@@ -1236,7 +1239,8 @@ bool advanced_inventory::move_all_items()
 
         std::string error;
         if( !aim_action_start_items( player_character, aim_action_kind::transfer,
-                                     items_to_move, action_source, action_destination, error ) ) {
+                                     items_to_move, action_source, action_destination, error, false,
+                                     true ) ) {
             popup_getkey( "%s", error );
         }
     }
@@ -1524,7 +1528,8 @@ void advanced_inventory::start_activity(
         const aim_action_kind kind = destarea == AIM_WORN ? aim_action_kind::wear :
                                      destarea == AIM_WIELD ? aim_action_kind::wield :
                                      aim_action_kind::transfer;
-        if( !aim_action_start_items( player_character, kind, items, source, destination, error ) ) {
+        if( !aim_action_start_items( player_character, kind, items, source, destination, error, false,
+                                     true ) ) {
             debugmsg( error );
         }
     } else {
@@ -1574,7 +1579,7 @@ void advanced_inventory::start_activity(
         destination.pos = panes[dest].container.pos_bub( get_map() );
         std::string error;
         if( !aim_action_start_items( player_character, aim_action_kind::transfer,
-                                     target_inserts, source, destination, error ) ) {
+                                     target_inserts, source, destination, error, false, true ) ) {
             debugmsg( error );
         }
     }
@@ -1652,13 +1657,13 @@ bool advanced_inventory::action_move_item( advanced_inv_listitem *sitem,
         req.source = action_source;
         req.destination = action_destination;
         req.quantity = amount_to_move;
-        ret_val<void> valid = aim_action_validate( player_character, req );
+        ret_val<void> valid = aim_action_validate( player_character, req, true );
         if( !valid.success() ) {
             popup_getkey( "%s", valid.str() );
             return false;
         }
         std::string error;
-        if( !aim_action_start( player_character, req, error ) ) {
+        if( !aim_action_start( player_character, req, error, true ) ) {
             popup_getkey( "%s", error );
             return false;
         }
@@ -1687,7 +1692,7 @@ bool advanced_inventory::action_move_item( advanced_inv_listitem *sitem,
         req.choices.confirm_favorites = true;
         req.choices.spill_contents = true;
         req.choices.thief = true;
-        ret_val<void> valid = aim_action_validate( player_character, req );
+        ret_val<void> valid = aim_action_validate( player_character, req, true );
         if( !valid.success() ) {
             popup_getkey( "%s", valid.str() );
             return false;
@@ -1724,7 +1729,8 @@ bool advanced_inventory::action_move_item( advanced_inv_listitem *sitem,
 
             std::string error;
             if( !aim_action_start_items( player_character, aim_action_kind::drop,
-                                         to_drop, action_source, action_destination, error ) ) {
+                                         to_drop, action_source, action_destination, error, false,
+                                         true ) ) {
                 popup_getkey( "%s", error );
             }
         }
@@ -1851,7 +1857,7 @@ bool advanced_inventory::action_unload( advanced_inv_listitem *sitem,
     // always exit to proc do_return_entry, even when no activity was assigned
     exit = true;
     std::string error;
-    if( !aim_action_start( u, req, error ) ) {
+    if( !aim_action_start( u, req, error, true ) ) {
         add_msg( m_info, "%s", error );
         return false;
     }

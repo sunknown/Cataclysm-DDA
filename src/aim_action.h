@@ -98,11 +98,18 @@ item_location aim_find_item( Character &who, const item_uid &uid );
 
 // Headless validation: no prompts, no UI. Failure str() is a player-readable
 // reason suitable for the plan log.
-ret_val<void> aim_action_validate( Character &who, const aim_action_request &req );
+//
+// `interactive` is false for plans (the default) and true only for the text
+// item UI, which keeps its own prompts. Plan mode refuses any path that could
+// reach an engine question (theft, frozen/liquid handling, spill) before an
+// actor is started; interactive mode preserves the old text behavior.
+ret_val<void> aim_action_validate( Character &who, const aim_action_request &req,
+                                   bool interactive = false );
 
 // Revalidates against the live world and assigns the engine activity.
 // `take_off` is immediate and assigns no activity.
-bool aim_action_start( Character &who, const aim_action_request &req, std::string &error );
+bool aim_action_start( Character &who, const aim_action_request &req, std::string &error,
+                       bool interactive = false );
 
 // Actor construction for an already-resolved item set. The text AIM keeps its
 // prompts and quantity handling and calls this so both UIs start the same
@@ -110,7 +117,8 @@ bool aim_action_start( Character &who, const aim_action_request &req, std::strin
 bool aim_action_start_items( Character &who, aim_action_kind action,
                              const drop_locations &items,
                              const aim_area_ref &source, const aim_area_ref &destination,
-                             std::string &error, bool allow_nested_charge_fill = false );
+                             std::string &error, bool allow_nested_charge_fill = false,
+                             bool interactive = false );
 
 // Actions the text item menu offers for an item. The `item_location` overload
 // is the R15 path for a resolved non-active seat item; the UID overload uses
