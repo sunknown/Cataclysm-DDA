@@ -75,9 +75,6 @@
 #   include <SDL_keyboard.h>
 #endif
 
-static const flag_id json_flag_NO_RELOAD( "NO_RELOAD" );
-static const flag_id json_flag_NO_UNLOAD( "NO_UNLOAD" );
-
 using move_all_entry = std::pair<std::pair<int, int>, drop_or_stash_item_info>;
 
 namespace io
@@ -1049,29 +1046,6 @@ bool advanced_inventory::move_all_items()
 
     Character &player_character = get_player_character();
 
-    // Check some preconditions to quickly leave the function.
-    if( spane.get_area() == AIM_CONTAINER && dpane.get_area() == AIM_INVENTORY ) {
-        if( spane.container.held_by( player_character ) ) {
-            // TODO: Implement this, distributing the contents to other inventory pockets.
-            popup_getkey( _( "You already have everything in that container." ) );
-            return false;
-        }
-    }
-    if( spane.get_area() == AIM_CONTAINER &&
-        spane.container.get_item() == nullptr ) {
-        popup_getkey( _( "Source container isn't valid." ) );
-        return false;
-    }
-    if( spane.get_area() == AIM_CONTAINER &&
-        spane.container.get_item()->has_flag( json_flag_NO_UNLOAD ) ) {
-        popup_getkey( _( "Source container can't be unloaded." ) );
-        return false;
-    }
-    if( dpane.get_area() == AIM_CONTAINER &&
-        dpane.container.get_item()->has_flag( json_flag_NO_RELOAD ) ) {
-        popup_getkey( _( "Destination container can't be reloaded." ) );
-        return false;
-    }
     size_t liquid_items = 0;
     for( const advanced_inv_listitem &elem : spane.items ) {
         for( const item_location &elemit : elem.items ) {
@@ -1103,43 +1077,8 @@ bool advanced_inventory::move_all_items()
             dpane.restore_area();
         } );
     }
-    if( !squares[dpane.get_area()].canputitems( dpane.container ) ) {
-        popup_getkey( _( "You can't put items there." ) );
-        return false;
-    }
     advanced_inv_area &sarea = squares[spane.get_area()];
     advanced_inv_area &darea = squares[dpane.get_area()];
-
-    // Make sure source and destination are different, otherwise items will disappear
-    // Need to check actual position to account for dragged vehicles
-    if( dpane.get_area() == AIM_DRAGGED && sarea.pos == darea.pos &&
-        spane.in_vehicle() == dpane.in_vehicle() ) {
-        return false;
-    }
-
-    if( spane.get_area() == dpane.get_area() && spane.in_vehicle() == dpane.in_vehicle() &&
-        spane.container == dpane.container ) {
-        return false;
-    }
-
-    if( spane.get_area() == AIM_INVENTORY || spane.get_area() == AIM_WORN ) {
-        if( dpane.get_area() == AIM_INVENTORY ) {
-            popup_getkey( _( "You try to put your bags into themselves, but physics won't let you." ) );
-            return false;
-        } else if( dpane.get_area() == AIM_WORN ) {
-            // TODO: implement move_all to worn from inventory.
-            popup_getkey(
-                _( "Putting on everything from your inventory would be tricky.  Try equipping one by one." ) );
-            return false;
-        }
-    }
-
-    if( dpane.get_area() == AIM_WORN ) {
-        // TODO: implement move_all to worn from everywhere other than inventory.
-        popup_getkey(
-            _( "You look at the items, then your clothes, and scratch your head…  Try equipping one by one." ) );
-        return false;
-    }
 
     // Check first if the destination area still has enough room for moving all.
     advanced_inv_sortby sort_priority = advanced_inv_sortby::SORTBY_NONE;
@@ -1217,6 +1156,28 @@ bool advanced_inventory::move_all_items()
     action_destination.in_vehicle = dpane.in_vehicle();
     action_destination.container = dpane.container;
 
+    // The UI keeps the prompts above; the transfer/drop rules are shared with
+    // the headless item plan.
+    const bool bulk_drop = dpane.get_area() != AIM_CONTAINER &&
+                           ( spane.get_area() == AIM_INVENTORY || spane.get_area() == AIM_WORN );
+    for( const drop_or_stash_item_info &drop : pane_items ) {
+        if( !drop.loc() ) {
+            continue;
+        }
+        aim_action_request req;
+        req.action = bulk_drop ? aim_action_kind::drop : aim_action_kind::transfer;
+        req.item = drop.loc()->uid().get_value();
+        req.source = action_source;
+        req.destination = action_destination;
+        // After the limitation prompt, moving only what fits is allowed.
+        req.quantity = limitation.empty() ? 0 : ( drop.loc()->count_by_charges() ? 1 : 0 );
+        ret_val<void> valid = aim_action_validate( player_character, req );
+        if( !valid.success() ) {
+            popup_getkey( "%s", valid.str() );
+            return false;
+        }
+    }
+
     if( dpane.get_area() == AIM_CONTAINER ) {
         if( dpane.container ) {
             drop_locations items_to_insert;
@@ -1228,8 +1189,8 @@ bool advanced_inventory::move_all_items()
 
             std::string error;
             if( !aim_action_start_items( player_character, aim_action_kind::transfer,
-                                         items_to_insert, action_source, action_destination, error ) ) {
-                popup_getkey( error.c_str() );
+                                         items_to_insert, action_source, action_destination, error, true ) ) {
+                popup_getkey( "%s", error );
             }
         }
     } else if( spane.get_area() == AIM_INVENTORY || spane.get_area() == AIM_WORN ) {
@@ -1243,7 +1204,7 @@ bool advanced_inventory::move_all_items()
         std::string error;
         if( !aim_action_start_items( player_character, aim_action_kind::drop,
                                      items_to_drop, action_source, action_destination, error ) ) {
-            popup_getkey( error.c_str() );
+            popup_getkey( "%s", error );
         }
     } else if( dpane.get_area() == AIM_INVENTORY ) {
         drop_locations items_to_pick;
@@ -1256,7 +1217,7 @@ bool advanced_inventory::move_all_items()
         std::string error;
         if( !aim_action_start_items( player_character, aim_action_kind::transfer,
                                      items_to_pick, action_source, action_destination, error ) ) {
-            popup_getkey( error.c_str() );
+            popup_getkey( "%s", error );
         }
     } else {
         // Vehicle and map destinations are handled the same.
@@ -1270,7 +1231,7 @@ bool advanced_inventory::move_all_items()
         std::string error;
         if( !aim_action_start_items( player_character, aim_action_kind::transfer,
                                      items_to_move, action_source, action_destination, error ) ) {
-            popup_getkey( error.c_str() );
+            popup_getkey( "%s", error );
         }
     }
 
@@ -1571,19 +1532,6 @@ void advanced_inventory::start_activity(
             debugmsg( "Active container is null, failed to insert!" );
             return;
         }
-        if( sitem->items.front() == panes[dest].container ||
-            sitem->items.front().eventually_contains( panes[dest].container ) ) {
-            popup_getkey( _( "You can't put the %s inside itself." ), sitem->items.front()->type_name() );
-            return;
-        }
-        if( panes[dest].container->will_spill_if_unsealed()
-            && panes[dest].container.where() != item_location::type::map
-            && !player_character.is_wielding( *panes[dest].container ) ) {
-
-            popup_getkey( _( "The %s would spill; it must be on the ground or wielded." ),
-                          panes[dest].container->type_name() );
-            return;
-        }
 
         // Create drop locations out of target items and quantities
         drop_locations target_inserts;
@@ -1650,21 +1598,6 @@ bool advanced_inventory::action_move_item( advanced_inv_listitem *sitem,
     bool from_vehicle = sitem->from_vehicle;
     bool to_vehicle = dpane.in_vehicle();
 
-    // Same location check for AIM_CONTAINER and AIM_ALL.
-    // AIM_ALL should disable same area check and handle it with proper filtering instead.
-    // This is a workaround around the lack of vehicle location info in
-    // either aim_location or advanced_inv_listitem.
-    if( spane.container ) {
-        if( spane.container == dpane.container ) {
-            popup_getkey( _( "The %1$s is already in the %2$s." ),
-                          sitem->items.front()->type_name(), dpane.container->type_name() );
-            return false;
-        }
-    } else if( squares[srcarea].is_same( squares[destarea] ) &&
-               spane.get_area() != AIM_ALL && spane.in_vehicle() == dpane.in_vehicle() ) {
-        popup_getkey( _( "The %1$s is already there." ), sitem->items.front()->type_name() );
-        return false;
-    }
     cata_assert( !sitem->items.empty() );
     avatar &player_character = get_avatar();
     if( destarea == AIM_WORN ) {
@@ -1692,32 +1625,37 @@ bool advanced_inventory::action_move_item( advanced_inv_listitem *sitem,
     if( !query_charges( destarea, *sitem, action, amount_to_move ) ) {
         return false;
     }
-    item it_copy = *sitem->items.front();
-    if( it_copy.count_by_charges() ) {
-        it_copy.charges = std::min( amount_to_move, sitem->items.front()->charges );
-    }
-    if( spane.get_area() == AIM_CONTAINER &&
-        spane.container.get_item()->has_flag( json_flag_NO_UNLOAD ) ) {
-        popup_getkey( _( "Source container can't be unloaded." ) );
-        return false;
-    }
-    if( destarea == AIM_CONTAINER ) {
-        if( dpane.container.get_item()->has_flag( json_flag_NO_RELOAD ) ) {
-            popup_getkey( _( "Destination container can't be reloaded." ) );
-            return false;
-        }
-        ret_val<void> can_contain = dpane.container->can_contain( it_copy );
-        if( can_contain.success() ) {
-            can_contain = dpane.container.parents_can_contain_recursive( &it_copy );
-        }
-        if( !can_contain.success() ) {
-            popup_getkey( can_contain.str().empty() ?
-                          //~ %1$s: item we failed to put in the container, %2$s: container to put item in
-                          string_format( _( "Could not put %1$s into %2$s." ),
-                                         sitem->items.front()->tname(), dpane.container->tname() ).c_str() :
-                          //~ %1$s: item we failed to put in the container, %2$s: container to put item in, %3$s: reason it failed
-                          string_format( _( "Could not put %1$s into %2$s, %3$s." ),
-                                         sitem->items.front()->tname(), dpane.container->tname(), can_contain.str() ).c_str() );
+
+    aim_area_ref action_source;
+    action_source.area = srcarea;
+    action_source.pos = squares[srcarea].pos;
+    action_source.in_vehicle = from_vehicle;
+    action_source.container = spane.container;
+
+    aim_area_ref action_destination;
+    action_destination.area = destarea;
+    action_destination.pos = squares[destarea].pos;
+    action_destination.in_vehicle = to_vehicle;
+    action_destination.container = dpane.container;
+
+    // The text UI keeps the wear/wield prompts and the immediate take-off path.
+    // Everything else uses the same headless transfer/drop rules as the item plan.
+    const bool keep_local = destarea == AIM_WORN || destarea == AIM_WIELD ||
+                            ( srcarea == AIM_WORN && destarea == AIM_INVENTORY );
+    if( !keep_local ) {
+        const bool dropping = destarea != AIM_CONTAINER &&
+                              ( srcarea == AIM_INVENTORY ||
+                                ( srcarea == AIM_WORN &&
+                                  sitem->items.front() != player_character.get_wielded_item() ) );
+        aim_action_request req;
+        req.action = dropping ? aim_action_kind::drop : aim_action_kind::transfer;
+        req.item = sitem->items.front()->uid().get_value();
+        req.source = action_source;
+        req.destination = action_destination;
+        req.quantity = amount_to_move;
+        ret_val<void> valid = aim_action_validate( player_character, req );
+        if( !valid.success() ) {
+            popup_getkey( "%s", valid.str() );
             return false;
         }
     }
@@ -1728,12 +1666,7 @@ bool advanced_inventory::action_move_item( advanced_inv_listitem *sitem,
     recalc = true;
     cata_assert( amount_to_move > 0 );
 
-    if( srcarea == AIM_CONTAINER && destarea == AIM_INVENTORY &&
-        spane.container.held_by( player_character ) ) {
-        popup_getkey( _( "The %s is already in your inventory.  You may want to (U)nload" ),
-                      sitem->items.front()->tname() );
-
-    } else if( srcarea == AIM_INVENTORY && destarea == AIM_WORN ) {
+    if( srcarea == AIM_INVENTORY && destarea == AIM_WORN ) {
 
         // make sure advanced inventory is reopened after activity completion.
         do_return_entry();
@@ -1758,53 +1691,32 @@ bool advanced_inventory::action_move_item( advanced_inv_listitem *sitem,
             // if worn, we need to fix with the worn index number (starts at -2, as -1 is weapon)
             // this is ok because worn items are never stacked (can't move more than 1)
             player_character.takeoff( Character::worn_position_to_index( sitem->idx ) + 1 );
+        } else if( destarea == AIM_CONTAINER ) {
+            start_activity( destarea, srcarea, sitem, amount_to_move, from_vehicle, to_vehicle );
         } else {
-            // important if item is worn
-            if( player_character.can_drop( it_copy ).success() ) {
-                if( destarea == AIM_CONTAINER ) {
-                    do_return_entry();
-                    start_activity( destarea, srcarea, sitem, amount_to_move, from_vehicle, to_vehicle );
-                } else {
-                    drop_locations to_drop;
+            drop_locations to_drop;
 
-                    int remaining_amount = amount_to_move;
-                    for( const item_location &itm : sitem->items ) {
-                        if( remaining_amount <= 0 ) {
-                            break;
-                        }
-                        const int move_amount = itm->count_by_charges() ?
-                                                std::min( remaining_amount, itm->charges ) : 1;
-                        to_drop.emplace_back( itm, move_amount );
-                        remaining_amount -= move_amount;
-                    }
-
-                    aim_area_ref source;
-                    source.area = srcarea;
-                    source.pos = squares[srcarea].pos;
-                    source.in_vehicle = from_vehicle;
-                    aim_area_ref destination;
-                    destination.area = destarea;
-                    destination.pos = squares[destarea].pos;
-                    destination.in_vehicle = to_vehicle;
-                    std::string error;
-                    if( !aim_action_start_items( player_character, aim_action_kind::drop,
-                                                 to_drop, source, destination, error ) ) {
-                        popup_getkey( error.c_str() );
-                    }
+            int remaining_amount = amount_to_move;
+            for( const item_location &itm : sitem->items ) {
+                if( remaining_amount <= 0 ) {
+                    break;
                 }
+                const int move_amount = itm->count_by_charges() ?
+                                        std::min( remaining_amount, itm->charges ) : 1;
+                to_drop.emplace_back( itm, move_amount );
+                remaining_amount -= move_amount;
+            }
+
+            std::string error;
+            if( !aim_action_start_items( player_character, aim_action_kind::drop,
+                                         to_drop, action_source, action_destination, error ) ) {
+                popup_getkey( "%s", error );
             }
         }
 
         // exit so that the activity can be carried out
         exit = true;
     } else {
-        if( destarea == AIM_INVENTORY ) {
-            bool can_stash = player_character.can_stash( it_copy );
-            if( !can_stash ) {
-                popup_getkey( _( "You have no space for the %s." ), sitem->items.front()->tname() );
-                return false;
-            }
-        }
         // from map/vehicle: start ACT_PICKUP or ACT_MOVE_ITEMS as necessary
         // Make sure advanced inventory is reopened after activity completion.
         do_return_entry();

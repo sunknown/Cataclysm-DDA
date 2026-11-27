@@ -1,9 +1,11 @@
 #include <cstdint>
 #include <string>
+#include <utility>
 
 #include "aim_action.h"
 #include "avatar.h"
 #include "cata_catch.h"
+#include "colony.h"
 #include "coordinates.h"
 #include "item.h"
 #include "item_location.h"
@@ -57,23 +59,54 @@ static bool stack_has_type( const tripoint_bub_ms &pos, const itype_id &type )
     return false;
 }
 
+static bool stack_has_uid( const tripoint_bub_ms &pos, int64_t uid )
+{
+    for( item &it : get_map().i_at( pos ) ) {
+        if( it.uid().get_value() == uid ) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// map::add_item copies the item, and item copies mint a fresh UID. Expose the
+// destination colony through the protected item_stack pointer so the item
+// object itself can be moved between map stacks, preserving its UID.
+class writable_map_stack : public map_stack
+{
+    public:
+        explicit writable_map_stack( const map_stack &stack ) : map_stack( stack ) {}
+        cata::colony<item> &colony() {
+            return *items;
+        }
+};
+
+static void move_map_item( const tripoint_bub_ms &from, const tripoint_bub_ms &to, item *target )
+{
+    map_stack source = get_map().i_at( from );
+    map_stack::iterator iter = source.get_iterator_from_pointer( target );
+    item moved = std::move( *iter );
+    source.erase( iter );
+    writable_map_stack( get_map().i_at( to ) ).colony().insert( std::move( moved ) );
+}
+
 TEST_CASE( "aim_action_resolves_uid_after_move", "[aim][action]" )
 {
     avatar &u = aim_setup();
     map &here = get_map();
     const tripoint_bub_ms origin = u.pos_bub();
+    const tripoint_bub_ms dest = origin + tripoint_rel_ms( 4, 0, 0 );
 
     item &spawned = here.add_item_or_charges( origin, item( itype_test_rock ) );
     const int64_t uid = spawned.uid().get_value();
-    const tripoint_abs_sm sub_before = here.get_abs_sub();
 
-    // Shifting the map moves its contents between map tiles without copying the
-    // item, so the UID keeps pointing at the moved item.
-    here.shift( point_rel_sm::east );
-    CHECK( here.get_abs_sub() != sub_before );
+    move_map_item( origin, dest, &spawned );
+    REQUIRE( here.i_at( origin ).empty() );
+    REQUIRE( stack_has_uid( dest, uid ) );
 
     item_location found = aim_find_item( u, item_uid( uid ) );
     REQUIRE( found );
+    CHECK( found.pos_bub( here ) == dest );
     CHECK( found->uid().get_value() == uid );
 }
 
@@ -220,6 +253,10 @@ TEST_CASE( "aim_action_preserves_quantity", "[aim][action]" )
     req.item = uid;
     req.source = aim_ref( AIM_CENTER, pos );
     req.destination = aim_inventory_ref();
+
+    req.quantity = 7;
+    CHECK_FALSE( aim_action_validate( u, req ).success() );
+
     req.quantity = 3;
 
     ret_val<void> valid = aim_action_validate( u, req );

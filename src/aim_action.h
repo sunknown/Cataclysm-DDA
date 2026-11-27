@@ -68,6 +68,6 @@ bool aim_action_start( Character &who, const aim_action_request &req, std::strin
 bool aim_action_start_items( Character &who, aim_action_kind action,
                              const drop_locations &items,
                              const aim_area_ref &source, const aim_area_ref &destination,
-                             std::string &error );
+                             std::string &error, bool allow_nested_charge_fill = false );
 
 #endif // CATA_SRC_AIM_ACTION_H

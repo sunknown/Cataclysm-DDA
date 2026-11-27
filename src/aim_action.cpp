@@ -29,8 +29,11 @@ static int aim_quantity( const item &it, int requested )
     if( !it.count_by_charges() ) {
         return 1;
     }
-    if( requested <= 0 || requested > it.charges ) {
+    if( requested == 0 ) {
         return it.charges;
+    }
+    if( requested < 0 || requested > it.charges ) {
+        return -1;
     }
     return requested;
 }
@@ -74,10 +77,7 @@ static ret_val<void> aim_validate_destination( Character &who, item_location &ta
         if( copy.count_by_charges() ) {
             copy.charges = quantity;
         }
-        const bool can_stash = copy.count_by_charges() && quantity < it.charges
-                               ? who.can_stash_partial( copy )
-                               : who.can_stash( copy );
-        if( !can_stash ) {
+        if( !who.can_stash( copy ) ) {
             return aim_fail( string_format( _( "You have no space for the %s." ), it.tname() ) );
         }
         return ret_val<void>::make_success();
@@ -102,9 +102,13 @@ static ret_val<void> aim_validate_destination( Character &who, item_location &ta
                                  _( "The %s would spill; it must be on the ground or wielded." ),
                                  container.tname() ) );
         }
-        ret_val<void> can_contain = container.can_contain( it );
+        item copy = it;
+        if( copy.count_by_charges() ) {
+            copy.charges = quantity;
+        }
+        ret_val<void> can_contain = container.can_contain( copy );
         if( can_contain.success() ) {
-            can_contain = destination.container.parents_can_contain_recursive( target.get_item() );
+            can_contain = destination.container.parents_can_contain_recursive( &copy );
         }
         if( !can_contain.success() ) {
             if( can_contain.str().empty() ) {
@@ -163,6 +167,9 @@ ret_val<void> aim_action_validate( Character &who, const aim_action_request &req
 
     const item &it = *target;
     const int quantity = aim_quantity( it, req.quantity );
+    if( quantity < 0 ) {
+        return aim_fail( string_format( _( "You don't have that many %s." ), it.tname() ) );
+    }
 
     if( req.source.area == AIM_CONTAINER ) {
         if( !req.source.container || req.source.container.get_item() == nullptr ) {
@@ -176,14 +183,15 @@ ret_val<void> aim_action_validate( Character &who, const aim_action_request &req
         }
     }
 
-    if( req.action == aim_action_kind::drop ) {
-        if( !aim_is_map_area( req.destination.area ) ) {
-            return aim_fail( _( "You can't drop items there." ) );
-        }
+    if( target.held_by( who ) ) {
         ret_val<void> can_drop = who.can_drop( it );
         if( !can_drop.success() ) {
             return can_drop;
         }
+    }
+
+    if( req.action == aim_action_kind::drop && !aim_is_map_area( req.destination.area ) ) {
+        return aim_fail( _( "You can't drop items there." ) );
     }
 
     return aim_validate_destination( who, target, req.source, req.destination, quantity );
@@ -203,15 +211,21 @@ bool aim_action_start( Character &who, const aim_action_request &req, std::strin
         return false;
     }
 
+    const int quantity = aim_quantity( *target, req.quantity );
+    if( quantity <= 0 ) {
+        error = string_format( _( "You don't have that many %s." ), target->tname() );
+        return false;
+    }
+
     drop_locations items;
-    items.emplace_back( target, aim_quantity( *target, req.quantity ) );
+    items.emplace_back( target, quantity );
     return aim_action_start_items( who, req.action, items, req.source, req.destination, error );
 }
 
 bool aim_action_start_items( Character &who, aim_action_kind action,
                              const drop_locations &items,
                              const aim_area_ref &source, const aim_area_ref &destination,
-                             std::string &error )
+                             std::string &error, bool allow_nested_charge_fill )
 {
     if( items.empty() ) {
         error = _( "No items to move." );
@@ -264,7 +278,8 @@ bool aim_action_start_items( Character &who, aim_action_kind action,
         for( const drop_location &item : items ) {
             to_insert.emplace_back( item.first, item.second );
         }
-        who.assign_activity( insert_item_activity_actor( destination.container, to_insert, false, false ) );
+        who.assign_activity( insert_item_activity_actor( destination.container, to_insert, false,
+                            allow_nested_charge_fill ) );
         return true;
     }
 
