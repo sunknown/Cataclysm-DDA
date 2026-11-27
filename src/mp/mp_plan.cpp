@@ -45,6 +45,17 @@ bool seat_exists( const size_t slot )
     return slot < g->player_slot_count();
 }
 
+// A running item queue is a committed intent only while the plan slot holds
+// nothing else: the `items` intent mp_item_plan_start() sets, or the empty slot
+// a round reset leaves. An unreadied movement plan must not borrow the queue's
+// commitment, or the resolver would execute an intent the seat never readied.
+bool item_queue_commits( const size_t slot )
+{
+    return mp_item_plan_is_running( slot ) &&
+           ( g_slots[slot].plan.kind == mp_plan_kind::none ||
+             g_slots[slot].plan.kind == mp_plan_kind::items );
+}
+
 // A step is worth what the seat would actually pay to walk it: the terrain
 // cost passed through the character's own speed and encumbrance. Same shape as
 // npcmove.cpp's movement, so a plan costs what executing it will.
@@ -140,6 +151,13 @@ bool mp_plan_submit( const size_t slot, const mp_plan &plan, std::string &error 
         // A pass ends the seat's part of the tick: only the next tick opens it
         // again.
         error = "already passed this tick";
+        return false;
+    }
+    if( mp_item_plan_is_running( slot ) ) {
+        // One round, one intent. The queue is already committed and the
+        // resolver would see it as ready; storing a second, unreadied plan here
+        // would let a move or melee run without the seat ever readying it.
+        error = "an item plan is running; cancel it first";
         return false;
     }
 
@@ -309,8 +327,9 @@ bool mp_plan_is_ready( const size_t slot )
     ensure_sized();
     // A running item queue is committed on its own: the round reset empties the
     // plan slot, and the queue is what the resolver and the party go on seeing.
+    // It must not make a different plan slot ready, though.
     return seat_exists( slot ) &&
-           ( g_slots[slot].ready || mp_item_plan_is_running( slot ) );
+           ( g_slots[slot].ready || item_queue_commits( slot ) );
 }
 
 bool mp_plan_is_passed( const size_t slot )
@@ -338,7 +357,7 @@ bool mp_plan_round_complete( const std::vector<bool> &eligible )
         }
         if( !seat_exists( i ) ||
             ( !g_slots[i].ready && !g_slots[i].passed &&
-              !mp_item_plan_is_running( i ) ) ) {
+              !item_queue_commits( i ) ) ) {
             return false;
         }
     }

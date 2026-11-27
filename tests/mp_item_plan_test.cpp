@@ -14,8 +14,9 @@
 #include "map_helpers_tests.h"
 #include "mp/mp_item_plan.h"
 #include "mp/mp_plan.h"
-#include "mp_plan_test_helpers.h"
+#include "mp/mp_resolve.h"
 #include "mp/mp_turn.h"
+#include "mp_plan_test_helpers.h"
 #include "player_helpers.h"
 #include "type_id.h"
 
@@ -116,6 +117,45 @@ TEST_CASE( "mp_item_plan_start_sets_items_intent", "[mp][aim]" )
     CHECK( mp_plan_of( 1 ).kind == mp_plan_kind::none );
     CHECK_FALSE( mp_plan_is_ready( 1 ) );
     CHECK_FALSE( mp_item_plan_is_running( 1 ) );
+
+    // The queue owns this round's intent: a map key cannot slip a move in
+    // beside it, and the readiness still denotes the queue.
+    mp_plan second;
+    second.kind = mp_plan_kind::move;
+    second.target = u.pos_bub() + tripoint::south;
+    CHECK_FALSE( mp_plan_submit( 0, second, err ) );
+    CHECK_FALSE( err.empty() );
+    CHECK( mp_plan_of( 0 ).kind == mp_plan_kind::items );
+    CHECK( mp_plan_is_ready( 0 ) );
+}
+
+TEST_CASE( "mp_item_plan_running_refuses_a_round_plan", "[mp][aim]" )
+{
+    restore_active_state restore;
+    mp_plan_test::setup_plan_test( 2 );
+
+    avatar &u = g->player_at( 0 );
+    u.set_moves( 100 );
+    const int64_t uid = add_rock( u );
+    std::string err;
+    REQUIRE( mp_item_plan_submit( 0, { transfer_step( 1, uid ) }, err ) );
+    REQUIRE( mp_item_plan_start( 0, err ) );
+
+    const tripoint_abs_ms before = u.pos_abs();
+    mp_plan move;
+    move.kind = mp_plan_kind::move;
+    move.target = u.pos_bub() + tripoint::east;
+    CHECK_FALSE( mp_plan_submit( 0, move, err ) );
+    CHECK_FALSE( err.empty() );
+    // The refusal stored nothing, so the resolver can only see the queue.
+    CHECK( mp_plan_of( 0 ).kind == mp_plan_kind::items );
+    CHECK( mp_plan_is_ready( 0 ) );
+
+    // A round runs the committed queue intent and nothing the seat never
+    // readied: the avatar stays put.
+    mp_resolve_round( 2 );
+    CHECK( u.pos_abs() == before );
+    CHECK( mp_item_plan_is_running( 0 ) );
 }
 
 TEST_CASE( "mp_item_plan_survives_round_and_tick_resets", "[mp][aim]" )
