@@ -363,6 +363,7 @@ void string_editor_window::cursor_updown( const int diff )
 
 std::pair<bool, std::string> string_editor_window::query_string()
 {
+    const ui_manager::ui_text_entry_guard text_entry_guard;
     if( !ctxt ) {
         create_context();
     }

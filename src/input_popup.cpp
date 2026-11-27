@@ -334,6 +334,9 @@ void string_input_popup_imgui::add_to_history( const std::string &value ) const
 
 std::string string_input_popup_imgui::query()
 {
+    // The character creator's name field and every ImGui prompt come through
+    // here, not through string_input_popup, so the pad needs the flag too.
+    const ui_manager::ui_text_entry_guard text_entry_guard;
     is_cancelled = false;
 
     while( true ) {
@@ -418,6 +421,8 @@ void number_input_popup<float>::draw_input_control()
 template<typename T>
 T number_input_popup<T>::query()
 {
+    // Age, height, stat and skill points: a number prompt is still text entry.
+    const ui_manager::ui_text_entry_guard text_entry_guard;
 
     while( true ) {
         ui_manager::redraw_invalidated();

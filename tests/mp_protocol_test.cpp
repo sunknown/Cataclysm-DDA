@@ -624,7 +624,6 @@ TEST_CASE( "mp_control_from_json_ignores_an_unknown_describe_member", "[mp]" )
     CHECK( got.describe.y == 3 );
     CHECK( got.describe.w == 4 );
 }
-#endif // MULTIPLAYER
 
 TEST_CASE( "mp protocol ui control round trips", "[mp][protocol]" )
 {
@@ -660,3 +659,4 @@ TEST_CASE( "mp protocol wheel control round trips", "[mp][protocol]" )
     CHECK( back.wheel.r[3] == "Inventory" );
     CHECK( back.wheel.l.size() == 8 );
 }
+#endif // MULTIPLAYER

@@ -484,8 +484,10 @@ const std::string &input_context::handle_input()
 
 namespace
 {
-std::vector<std::string> wheel_label_cache( 16, "None" );
-bool wheel_label_cache_ready = false;
+// Thread-local for the same reason as the text-entry flag: labels belong to
+// the seat whose thread handled the input.
+thread_local std::vector<std::string> wheel_label_cache( 16, "None" );
+thread_local bool wheel_label_cache_ready = false;
 } // namespace
 
 const std::vector<std::string> &input_context::last_wheel_labels()

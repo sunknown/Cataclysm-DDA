@@ -4347,7 +4347,7 @@
       { "input_method": "keyboard_any", "key": "s" },
       { "input_method": "keyboard_char", "key": "S" },
       { "input_method": "keyboard_code", "key": "s", "mod": [ "shift" ] },
-      { "input_method": "gamepad", "key": "L_RADIAL_W" }
+      { "input_method": "gamepad", "key": "R_RADIAL_W" }
     ]
   },
   {

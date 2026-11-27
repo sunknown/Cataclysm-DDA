@@ -638,8 +638,10 @@ namespace ui_manager
 namespace
 {
 // Prompts nest (an amount prompt inside a menu), so this counts rather than
-// flags; the UI runs on one thread and the depth never leaves it.
-int text_entry_depth = 0;
+// flags. Thread-local because the MP server runs a seat's UI on that seat's own
+// thread: a player parked in a prompt must not put another seat's client into
+// typing mode.
+thread_local int text_entry_depth = 0;
 } // namespace
 
 bool ui_text_entry_active()
