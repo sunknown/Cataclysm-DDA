@@ -1171,6 +1171,12 @@ bool advanced_inventory::move_all_items()
         req.destination = action_destination;
         // After the limitation prompt, moving only what fits is allowed.
         req.quantity = limitation.empty() ? 0 : ( drop.loc()->count_by_charges() ? 1 : 0 );
+        // The text UI already handled favorites/bucket prompts and any theft
+        // prompt is still answered interactively by the pickup actor.
+        req.choices.confirm_favorites = true;
+        req.choices.spill_contents = true;
+        req.choices.thief = true;
+        req.choices.move_as_much = !limitation.empty();
         ret_val<void> valid = aim_action_validate( player_character, req );
         if( !valid.success() ) {
             popup_getkey( "%s", valid.str() );
@@ -1501,31 +1507,25 @@ void advanced_inventory::start_activity(
             }
         }
 
-        if( destarea == AIM_WORN ) {
-            const wear_activity_actor act( target_items, quantities );
-            player_character.assign_activity( act );
-        } else if( destarea == AIM_WIELD ) {
-            player_character.assign_activity(
-                wield_activity_actor( target_items.front(), quantities.front() ) );
-        } else {
-            aim_area_ref source;
-            source.area = srcarea;
-            source.pos = squares[srcarea].pos;
-            source.in_vehicle = from_vehicle;
-            aim_area_ref destination;
-            destination.area = destarea;
-            destination.pos = squares[destarea].pos;
-            destination.in_vehicle = to_vehicle;
+        aim_area_ref source;
+        source.area = srcarea;
+        source.pos = squares[srcarea].pos;
+        source.in_vehicle = from_vehicle;
+        aim_area_ref destination;
+        destination.area = destarea;
+        destination.pos = squares[destarea].pos;
+        destination.in_vehicle = to_vehicle;
 
-            drop_locations items;
-            for( size_t i = 0; i < target_items.size(); ++i ) {
-                items.emplace_back( target_items[i], quantities[i] );
-            }
-            std::string error;
-            if( !aim_action_start_items( player_character, aim_action_kind::transfer,
-                                         items, source, destination, error ) ) {
-                debugmsg( error );
-            }
+        drop_locations items;
+        for( size_t i = 0; i < target_items.size(); ++i ) {
+            items.emplace_back( target_items[i], quantities[i] );
+        }
+        std::string error;
+        const aim_action_kind kind = destarea == AIM_WORN ? aim_action_kind::wear :
+                                     destarea == AIM_WIELD ? aim_action_kind::wield :
+                                     aim_action_kind::transfer;
+        if( !aim_action_start_items( player_character, kind, items, source, destination, error ) ) {
+            debugmsg( error );
         }
     } else {
         if( !panes[dest].container.get_item() ) {
@@ -1638,10 +1638,41 @@ bool advanced_inventory::action_move_item( advanced_inv_listitem *sitem,
     action_destination.in_vehicle = to_vehicle;
     action_destination.container = dpane.container;
 
-    // The text UI keeps the wear/wield prompts and the immediate take-off path.
+    // Equipment and immediate take-off use the same headless rules as the
+    // item plan; the prompts above stay in the text UI.
+    const bool take_off = srcarea == AIM_WORN && destarea == AIM_INVENTORY &&
+                          sitem->items.front() != player_character.get_wielded_item();
+    const bool equipment = ( srcarea == AIM_INVENTORY &&
+                             ( destarea == AIM_WORN || destarea == AIM_WIELD ) ) || take_off;
+    if( equipment ) {
+        aim_action_request req;
+        req.action = take_off ? aim_action_kind::take_off :
+                      destarea == AIM_WIELD ? aim_action_kind::wield : aim_action_kind::wear;
+        req.item = sitem->items.front()->uid().get_value();
+        req.source = action_source;
+        req.destination = action_destination;
+        req.quantity = amount_to_move;
+        ret_val<void> valid = aim_action_validate( player_character, req );
+        if( !valid.success() ) {
+            popup_getkey( "%s", valid.str() );
+            return false;
+        }
+        std::string error;
+        if( !aim_action_start( player_character, req, error ) ) {
+            popup_getkey( "%s", error );
+            return false;
+        }
+        recalc = true;
+        do_return_entry();
+        exit = true;
+        if( restore_area ) {
+            dpane.restore_area();
+        }
+        return exit;
+    }
+
     // Everything else uses the same headless transfer/drop rules as the item plan.
-    const bool keep_local = destarea == AIM_WORN || destarea == AIM_WIELD ||
-                            ( srcarea == AIM_WORN && destarea == AIM_INVENTORY );
+    const bool keep_local = srcarea == AIM_WORN && destarea == AIM_INVENTORY;
     if( !keep_local ) {
         const bool dropping = destarea != AIM_CONTAINER &&
                               ( srcarea == AIM_INVENTORY ||
@@ -1653,6 +1684,9 @@ bool advanced_inventory::action_move_item( advanced_inv_listitem *sitem,
         req.source = action_source;
         req.destination = action_destination;
         req.quantity = amount_to_move;
+        req.choices.confirm_favorites = true;
+        req.choices.spill_contents = true;
+        req.choices.thief = true;
         ret_val<void> valid = aim_action_validate( player_character, req );
         if( !valid.success() ) {
             popup_getkey( "%s", valid.str() );
@@ -1666,32 +1700,13 @@ bool advanced_inventory::action_move_item( advanced_inv_listitem *sitem,
     recalc = true;
     cata_assert( amount_to_move > 0 );
 
-    if( srcarea == AIM_INVENTORY && destarea == AIM_WORN ) {
-
-        // make sure advanced inventory is reopened after activity completion.
-        do_return_entry();
-
-        const wear_activity_actor act( { sitem->items.front() }, { amount_to_move } );
-        player_character.assign_activity( act );
-        // exit so that the activity can be carried out
-        exit = true;
-
-    } else if( srcarea == AIM_INVENTORY && destarea == AIM_WIELD ) {
-        do_return_entry();
-        const wield_activity_actor act( sitem->items.front(), amount_to_move );
-        player_character.assign_activity( act );
-        exit = true;
-    } else if( srcarea == AIM_INVENTORY ||
-               ( srcarea == AIM_WORN && sitem->items.front() != player_character.get_wielded_item() ) ) {
+    if( srcarea == AIM_INVENTORY ||
+        ( srcarea == AIM_WORN && sitem->items.front() != player_character.get_wielded_item() ) ) {
         cata_assert( destarea != AIM_WIELD );
 
         // make sure advanced inventory is reopened after activity completion
         do_return_entry();
-        if( srcarea == AIM_WORN && destarea == AIM_INVENTORY ) {
-            // if worn, we need to fix with the worn index number (starts at -2, as -1 is weapon)
-            // this is ok because worn items are never stacked (can't move more than 1)
-            player_character.takeoff( Character::worn_position_to_index( sitem->idx ) + 1 );
-        } else if( destarea == AIM_CONTAINER ) {
+        if( destarea == AIM_CONTAINER ) {
             start_activity( destarea, srcarea, sitem, amount_to_move, from_vehicle, to_vehicle );
         } else {
             drop_locations to_drop;
@@ -1792,20 +1807,55 @@ bool advanced_inventory::action_unload( advanced_inv_listitem *sitem,
                                         advanced_inventory_pane &spane, advanced_inventory_pane &dpane )
 {
     avatar &u = get_avatar();
-    item_location src = spane.container;
-    item_location dest = dpane.container;
+    const item_location src = sitem ? sitem->items.front() : spane.container;
 
-    if( !src && sitem ) {
-        src = sitem->items.front();
-    } else {
+    if( !src ) {
         add_msg( m_info, _( "Nothing to unload." ) );
         return false;
+    }
+
+    // The text UI keeps the source prompt; the service constructs the activity.
+    int64_t source_uid = 0;
+    const std::vector<item_location> sources = aim_unload_sources( src );
+    if( sources.empty() ) {
+        add_msg( m_info, _( "Nothing to unload." ) );
+        return false;
+    }
+    if( sources.size() > 1 ) {
+        std::vector<std::string> msgs;
+        msgs.reserve( sources.size() );
+        for( const item_location &source : sources ) {
+            msgs.emplace_back( source->tname() );
+        }
+        const int ret = uilist( _( "Unload what?" ), msgs );
+        if( ret < 0 ) {
+            return false;
+        }
+        source_uid = sources[ret]->uid().get_value();
+    }
+
+    aim_action_request req;
+    req.action = aim_action_kind::unload;
+    req.item = src->uid().get_value();
+    req.choices.ammo = source_uid;
+    if( dpane.container ) {
+        req.destination.area = AIM_CONTAINER;
+        req.destination.container = dpane.container;
+        req.destination.pos = dpane.container.pos_bub( get_map() );
+    } else {
+        req.destination.area = AIM_INVENTORY;
+        req.destination.pos = u.pos_bub();
     }
 
     do_return_entry();
     // always exit to proc do_return_entry, even when no activity was assigned
     exit = true;
-    return u.unload( src, false, dest );
+    std::string error;
+    if( !aim_action_start( u, req, error ) ) {
+        add_msg( m_info, "%s", error );
+        return false;
+    }
+    return true;
 }
 
 void advanced_inventory::process_action( const std::string &input_action )
