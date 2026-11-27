@@ -1319,6 +1319,10 @@ bool game::do_turn()
             // is holding.
             mp_server_broadcast_party_ui();
         }
+        // An inventory_open/close/detail lands in the drain above (or in the
+        // seat's own local handler) without making the client a round control.
+        // The stream is revision-coalesced, so an unchanged seat sends nothing.
+        mp_server_flush_inventory_all();
 
         // A parked seat is owed the baton when it has an event to deliver, a
         // replacement to choose, or a quit to unwind. Those are the three
@@ -1387,6 +1391,9 @@ bool game::do_turn()
             mp_server_broadcast_party();
             mp_server_broadcast_phase();
             mp_server_flush_scenes_all();
+            // Item steps changed status and the seat may have moved items: one
+            // stream flush covers every open native inventory.
+            mp_server_flush_inventory_all();
         }
         return false;
 #else

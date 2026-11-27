@@ -423,6 +423,16 @@ class snapshot_builder
 
 } // namespace
 
+vehicle *aim_vehicle_from_token( const uint64_t token )
+{
+    for( const auto &entry : aim_vehicle_token_map() ) {
+        if( entry.second == token ) {
+            return const_cast<vehicle *>( entry.first );
+        }
+    }
+    return nullptr;
+}
+
 void aim_reset_vehicle_tokens()
 {
     aim_vehicle_token_map().clear();

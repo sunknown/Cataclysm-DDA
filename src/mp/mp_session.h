@@ -71,6 +71,13 @@ struct mp_session {
     // The newest inventory_detail request, or nothing. Latest wins like
     // describe; cleared when the screen closes.
     std::optional<int64_t> inventory_detail_pending;
+    // The inventory stream's coalescing state: the revision of the last
+    // snapshot actually sent, its body hash with the revision removed, and
+    // whether one was ever sent. Mirrors the log stream, and is reset when the
+    // screen closes so the next open always sends a fresh body.
+    uint32_t inventory_rev = 0;
+    uint64_t inventory_hash = 0;
+    bool inventory_sent_once = false;
     // When the last describe answer was built, for the server-side interval.
     // The epoch default makes the first request due at once.
     std::chrono::steady_clock::time_point describe_last{};

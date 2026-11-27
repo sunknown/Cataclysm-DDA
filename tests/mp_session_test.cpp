@@ -3987,4 +3987,149 @@ TEST_CASE( "a_tick_runs_a_second_round_without_granting_ap", "[mp][coop][ap_debt
     CHECK( mp_plan_error( 0 ).empty() );
 }
 
+// --- Native inventory stream ----------------------------------------------
+
+namespace
+{
+
+mp_inventory_step session_item_step( const uint32_t id, const int64_t uid,
+                                     const std::string &destination )
+{
+    mp_inventory_step step;
+    step.step_id = id;
+    step.action = "transfer";
+    step.item_uid = uid;
+    step.source = "inventory";
+    step.destination = destination;
+    step.quantity = 1;
+    step.label = "TEST rock";
+    return step;
+}
+
+std::string session_map_id( const tripoint_bub_ms &pos )
+{
+    return string_format( "map:%d:%d:%d", pos.x(), pos.y(), pos.z() );
+}
+
+} // namespace
+
+TEST_CASE( "mp_item_plan_snapshot_is_sent_without_baton", "[mp][inventory]" )
+{
+    restore_active_state restore;
+    mp_session_harness harness( 2 );
+    prepare_two_seat_round( harness, 100 );
+    // The helper's turns can leave a seat active; a seat other than the active
+    // one holds another seat's data until the world phase swaps it back.
+    mp_activate_world();
+    harness.set_client_caps( 1, MP_CAP_INVENTORY );
+
+    // Two different rocks: the waiting seat's snapshot must carry its own and
+    // never the active avatar's.
+    avatar &waiting = g->player_at( 1 );
+    const tripoint_bub_ms waiting_pos = waiting.pos_bub();
+    item &waiting_rock = waiting.inv->add_item( item( itype_id( "test_rock" ) ) );
+    const int64_t waiting_uid = waiting_rock.uid().get_value();
+    item &active_rock = g->player_at( 0 ).inv->add_item( item( itype_id( "test_rock" ) ) );
+    const int64_t active_uid = active_rock.uid().get_value();
+    REQUIRE( waiting_uid != active_uid );
+
+    harness.send_inventory_plan( 1, { session_item_step(
+                                         1, waiting_uid, session_map_id( waiting_pos + tripoint_rel_ms::east ) ) } );
+    harness.send_inventory_open( 1 );
+    int turns = 0;
+    REQUIRE( harness.run_until( [&turns]() {
+        return ++turns >= 3;
+    }, 10 ) );
+
+    mp_inventory_snapshot snap;
+    REQUIRE( harness.wait_inventory_snapshot( 1, 2000, snap ) );
+    CHECK( snap.rev > 0 );
+    CHECK( snap.x == waiting_pos.x() );
+    CHECK( snap.y == waiting_pos.y() );
+    CHECK( snap.z == waiting_pos.z() );
+    CHECK( snap.moves > 0 );
+    REQUIRE( snap.plan.size() == 1 );
+    CHECK( snap.plan[0].step_id == 1 );
+    CHECK( snap.plan[0].item_uid == waiting_uid );
+    CHECK( snap.plan[0].action == "transfer" );
+    CHECK( snap.plan[0].status == "queued" );
+    CHECK( snap.plan[0].source == "inventory" );
+
+    bool has_waiting = false;
+    bool has_active = false;
+    for( const mp_inventory_item &row : snap.items ) {
+        if( row.uid == waiting_uid ) {
+            has_waiting = true;
+            CHECK( row.area == "inventory" );
+        }
+        has_active = has_active || row.uid == active_uid;
+    }
+    CHECK( has_waiting );
+    CHECK_FALSE( has_active );
+}
+
+TEST_CASE( "mp_inventory_detail_builds_for_a_waiting_seat", "[mp][inventory]" )
+{
+    restore_active_state restore;
+    mp_session_harness harness( 2 );
+    prepare_two_seat_round( harness, 100 );
+    mp_activate_world();
+    harness.set_client_caps( 1, MP_CAP_INVENTORY );
+
+    avatar &waiting = g->player_at( 1 );
+    item &rock = waiting.inv->add_item( item( itype_id( "test_rock" ) ) );
+    const int64_t uid = rock.uid().get_value();
+
+    harness.send_inventory_open( 1 );
+    int turns = 0;
+    REQUIRE( harness.run_until( [&turns]() {
+        return ++turns >= 2;
+    }, 10 ) );
+    mp_inventory_snapshot snap;
+    REQUIRE( harness.wait_inventory_snapshot( 1, 2000, snap ) );
+    REQUIRE( std::any_of( snap.items.begin(), snap.items.end(),
+    [uid]( const mp_inventory_item & row ) {
+        return row.uid == uid;
+    } ) );
+
+    harness.send_inventory_detail( 1, uid );
+    turns = 0;
+    REQUIRE( harness.run_until( [&turns]() {
+        return ++turns >= 2;
+    }, 10 ) );
+    mp_inventory_detail detail;
+    REQUIRE( harness.wait_inventory_detail( 1, 2000, detail ) );
+    CHECK( detail.item_uid == uid );
+    CHECK( detail.name.find( "rock" ) != std::string::npos );
+    CHECK_FALSE( detail.actions.empty() );
+}
+
+TEST_CASE( "mp_item_plan_skip_sends_inventory_result", "[mp][inventory]" )
+{
+    restore_active_state restore;
+    mp_session_harness harness( 2 );
+    prepare_two_seat_round( harness, 100 );
+    harness.set_client_caps( 1, MP_CAP_INVENTORY );
+    Messages::clear_messages();
+
+    avatar &waiting = g->player_at( 1 );
+    harness.send_inventory_plan( 1, { session_item_step(
+                                         1, 999999, session_map_id( waiting.pos_bub() + tripoint_rel_ms::east ) ) } );
+    harness.send_inventory_start( 1 );
+    harness.send_inventory_open( 1 );
+    // The other seat has to finish its round before the queue can resolve.
+    harness.send_pass( 0, 1 );
+    int turns = 0;
+    REQUIRE( harness.run_until( [&turns]() {
+        return ++turns >= 6;
+    }, 20 ) );
+
+    mp_inventory_result result;
+    REQUIRE( harness.wait_inventory_result( 1, 2000, result ) );
+    CHECK( result.step_id == 1 );
+    CHECK( result.status == "skipped" );
+    CHECK_FALSE( result.reason.empty() );
+    CHECK( harness.message_log_contains( "Cannot place your TEST rock here because" ) );
+}
+
 #endif // MP_SERVER

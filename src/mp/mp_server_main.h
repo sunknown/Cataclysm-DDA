@@ -302,6 +302,23 @@ void mp_server_broadcast_party_ui();
 // mp_server_broadcast_party().
 void mp_server_broadcast_phase();
 
+// Sends one inventory_result for the step's current state to the seat's open
+// native inventory, when it has MP_CAP_INVENTORY. Called by the executor after
+// every skip, start and completion; the body is small and carries the server's
+// own reason text.
+void mp_server_send_inventory_result( size_t slot, uint32_t step_id );
+
+// Sends one seat's native inventory snapshot/detail stream if its screen is
+// open and the body changed. Built world-side from that seat's own Character:
+// no seat is activated, so a waiting seat with no baton gets its own inventory.
+// Coalesced by a per-session revision and body hash like the log stream.
+void mp_item_plan_flush( size_t slot );
+
+// The world's all-seat variant, for the poll after controls and after a round:
+// every session with MP_CAP_INVENTORY and an open screen is offered a flush.
+// A no-op without a scheduler and for seats with no session.
+void mp_server_flush_inventory_all();
+
 // Ends the server session cleanly. Called by the mp curses backend when a
 // client disconnects, so the game does not spin on timeout events from a
 // dead transport. Defined in main.cpp, which owns the game's exit path; this

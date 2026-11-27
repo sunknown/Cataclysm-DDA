@@ -246,6 +246,15 @@ mp_session_harness::mp_session_harness( const size_t players, const int latency_
         client_party_.emplace_back();
         client_party_generation_.push_back( 0 );
         party_read_generation_.push_back( 0 );
+        client_inventory_.emplace_back();
+        client_inventory_generation_.push_back( 0 );
+        inventory_read_generation_.push_back( 0 );
+        client_inventory_result_.emplace_back();
+        client_inventory_result_generation_.push_back( 0 );
+        inventory_result_read_generation_.push_back( 0 );
+        client_inventory_detail_.emplace_back();
+        client_inventory_detail_generation_.push_back( 0 );
+        inventory_detail_read_generation_.push_back( 0 );
     }
 
     // Each thread runs its player's join menu first in join mode, and goes
@@ -401,11 +410,27 @@ void mp_session_harness::receive_client_frame( const size_t slot,
         }
         if( kind == mp_msg_kind::control ) {
             mp_control msg;
-            if( mp_control_from_json( std::string( body.begin(), body.end() ), msg ) &&
-                msg.kind == mp_control_kind::party ) {
-                client_party_[slot] = std::move( msg.party );
-                ++client_party_generation_[slot];
-                return;
+            if( mp_control_from_json( std::string( body.begin(), body.end() ), msg ) ) {
+                if( msg.kind == mp_control_kind::party ) {
+                    client_party_[slot] = std::move( msg.party );
+                    ++client_party_generation_[slot];
+                    return;
+                }
+                if( msg.kind == mp_control_kind::inventory_snapshot ) {
+                    client_inventory_[slot] = std::move( msg.inventory_snapshot );
+                    ++client_inventory_generation_[slot];
+                    return;
+                }
+                if( msg.kind == mp_control_kind::inventory_result ) {
+                    client_inventory_result_[slot] = std::move( msg.inventory_result );
+                    ++client_inventory_result_generation_[slot];
+                    return;
+                }
+                if( msg.kind == mp_control_kind::inventory_detail_reply ) {
+                    client_inventory_detail_[slot] = std::move( msg.inventory_detail_reply );
+                    ++client_inventory_detail_generation_[slot];
+                    return;
+                }
             }
         }
     }
@@ -471,6 +496,135 @@ bool mp_session_harness::wait_scene_frame( const size_t slot, const uint32_t min
     }
 }
 
+namespace
+{
+// The inventory controls that carry nothing but their kind.
+void send_inventory_control( mp_transport &wire, const mp_control_kind kind )
+{
+    mp_control msg;
+    msg.kind = kind;
+    const std::string json = mp_control_to_json( msg );
+    wire.send( mp_wrap( mp_msg_kind::control,
+                        std::vector<uint8_t>( json.begin(), json.end() ) ) );
+}
+} // namespace
+
+void mp_session_harness::send_inventory_open( const size_t slot )
+{
+    send_inventory_control( *client_wires_[slot], mp_control_kind::inventory_open );
+}
+
+void mp_session_harness::send_inventory_close( const size_t slot )
+{
+    send_inventory_control( *client_wires_[slot], mp_control_kind::inventory_close );
+}
+
+void mp_session_harness::send_inventory_start( const size_t slot )
+{
+    send_inventory_control( *client_wires_[slot], mp_control_kind::inventory_start );
+}
+
+void mp_session_harness::send_inventory_cancel( const size_t slot )
+{
+    send_inventory_control( *client_wires_[slot], mp_control_kind::inventory_cancel );
+}
+
+void mp_session_harness::send_inventory_detail( const size_t slot, const int64_t item_uid )
+{
+    mp_control msg;
+    msg.kind = mp_control_kind::inventory_detail;
+    msg.inventory_detail.item_uid = item_uid;
+    const std::string json = mp_control_to_json( msg );
+    client_wires_[slot]->send( mp_wrap( mp_msg_kind::control,
+                                        std::vector<uint8_t>( json.begin(), json.end() ) ) );
+}
+
+void mp_session_harness::send_inventory_plan( const size_t slot,
+        const std::vector<mp_inventory_step> &steps )
+{
+    mp_control msg;
+    msg.kind = mp_control_kind::inventory_plan;
+    msg.inventory_plan.rev = 0;
+    msg.inventory_plan.steps = steps;
+    const std::string json = mp_control_to_json( msg );
+    client_wires_[slot]->send( mp_wrap( mp_msg_kind::control,
+                                        std::vector<uint8_t>( json.begin(), json.end() ) ) );
+}
+
+bool mp_session_harness::wait_inventory_snapshot( const size_t slot,
+        const int timeout_ms, mp_inventory_snapshot &out )
+{
+    if( slot >= client_wires_.size() ) {
+        return false;
+    }
+    const auto deadline = std::chrono::steady_clock::now() +
+                          std::chrono::milliseconds( timeout_ms );
+    while( true ) {
+        if( client_inventory_generation_[slot] > inventory_read_generation_[slot] &&
+            client_inventory_[slot] ) {
+            out = *client_inventory_[slot];
+            inventory_read_generation_[slot] = client_inventory_generation_[slot];
+            return true;
+        }
+        if( std::chrono::steady_clock::now() >= deadline ) {
+            return false;
+        }
+        while( const std::optional<std::vector<uint8_t>> msg = client_wires_[slot]->recv( 1 ) ) {
+            receive_client_frame( slot, *msg );
+        }
+    }
+}
+
+bool mp_session_harness::wait_inventory_result( const size_t slot,
+        const int timeout_ms, mp_inventory_result &out )
+{
+    if( slot >= client_wires_.size() ) {
+        return false;
+    }
+    const auto deadline = std::chrono::steady_clock::now() +
+                          std::chrono::milliseconds( timeout_ms );
+    while( true ) {
+        if( client_inventory_result_generation_[slot] > inventory_result_read_generation_[slot] &&
+            client_inventory_result_[slot] ) {
+            out = *client_inventory_result_[slot];
+            inventory_result_read_generation_[slot] =
+                client_inventory_result_generation_[slot];
+            return true;
+        }
+        if( std::chrono::steady_clock::now() >= deadline ) {
+            return false;
+        }
+        while( const std::optional<std::vector<uint8_t>> msg = client_wires_[slot]->recv( 1 ) ) {
+            receive_client_frame( slot, *msg );
+        }
+    }
+}
+
+bool mp_session_harness::wait_inventory_detail( const size_t slot,
+        const int timeout_ms, mp_inventory_detail &out )
+{
+    if( slot >= client_wires_.size() ) {
+        return false;
+    }
+    const auto deadline = std::chrono::steady_clock::now() +
+                          std::chrono::milliseconds( timeout_ms );
+    while( true ) {
+        if( client_inventory_detail_generation_[slot] > inventory_detail_read_generation_[slot] &&
+            client_inventory_detail_[slot] ) {
+            out = *client_inventory_detail_[slot];
+            inventory_detail_read_generation_[slot] =
+                client_inventory_detail_generation_[slot];
+            return true;
+        }
+        if( std::chrono::steady_clock::now() >= deadline ) {
+            return false;
+        }
+        while( const std::optional<std::vector<uint8_t>> msg = client_wires_[slot]->recv( 1 ) ) {
+            receive_client_frame( slot, *msg );
+        }
+    }
+}
+
 void mp_session_harness::set_client_caps( const size_t slot, const uint32_t caps )
 {
     mp_session *const session = mp_session_of_slot( slot );
@@ -486,6 +640,15 @@ void mp_session_harness::reset_client_view( const size_t slot )
     client_party_[slot] = mp_party_msg();
     client_party_generation_[slot] = 0;
     party_read_generation_[slot] = 0;
+    client_inventory_[slot].reset();
+    client_inventory_generation_[slot] = 0;
+    inventory_read_generation_[slot] = 0;
+    client_inventory_result_[slot].reset();
+    client_inventory_result_generation_[slot] = 0;
+    inventory_result_read_generation_[slot] = 0;
+    client_inventory_detail_[slot].reset();
+    client_inventory_detail_generation_[slot] = 0;
+    inventory_detail_read_generation_[slot] = 0;
 }
 
 void mp_session_harness::pump_clients()

@@ -180,10 +180,10 @@ item_location aim_find_item( Character &who, const item_uid &uid )
     if( !uid.is_valid() ) {
         return item_location::nowhere;
     }
-    item_locator_hint hint;
-    hint.where = item_locator_hint::place::character;
-    hint.location = who.getID();
-    return find_item_by_uid( uid.get_value(), hint );
+    // Seat-local first: in a co-op round the plan's owner is usually not the
+    // active avatar, so a lookup that only scans get_player_character() would
+    // miss every waiting seat's item.
+    return find_item_by_uid( who, uid.get_value() );
 }
 
 static bool aim_item_can_unload( const item &it )

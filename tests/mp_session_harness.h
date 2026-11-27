@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -191,6 +192,26 @@ class mp_session_harness
         void send_cancel( size_t slot, uint32_t seq );
         void send_pass( size_t slot, uint32_t seq );
 
+        // Native inventory controls. Open/close/start/cancel carry no body;
+        // the plan body is the queue the client would send; detail names one
+        // item UID. They all go out on the same wire press() uses.
+        void send_inventory_open( size_t slot );
+        void send_inventory_close( size_t slot );
+        void send_inventory_detail( size_t slot, int64_t item_uid );
+        void send_inventory_plan( size_t slot, const std::vector<mp_inventory_step> &steps );
+        void send_inventory_start( size_t slot );
+        void send_inventory_cancel( size_t slot );
+
+        // The newest inventory_snapshot/result this client received, waiting up
+        // to `timeout_ms` for a new one. Like wait_party(), polls the wire only
+        // and never runs a turn, so an unsent stream times out with false.
+        bool wait_inventory_snapshot( size_t slot, int timeout_ms,
+                                      mp_inventory_snapshot &out );
+        bool wait_inventory_result( size_t slot, int timeout_ms,
+                                    mp_inventory_result &out );
+        bool wait_inventory_detail( size_t slot, int timeout_ms,
+                                    mp_inventory_detail &out );
+
         // The newest party snapshot this client received and has not yet been
         // asked for, waiting up to `timeout_ms` for one. `pump_clients()` keeps
         // the latest body each client saw, so a caller that ran run_until()
@@ -343,6 +364,17 @@ class mp_session_harness
         std::vector<mp_party_msg> client_party_;
         std::vector<uint64_t> client_party_generation_;
         std::vector<uint64_t> party_read_generation_;
+        // The newest native-inventory bodies each client decoded, with the same
+        // once-per-body generation handshake as the party snapshot.
+        std::vector<std::optional<mp_inventory_snapshot>> client_inventory_;
+        std::vector<uint64_t> client_inventory_generation_;
+        std::vector<uint64_t> inventory_read_generation_;
+        std::vector<std::optional<mp_inventory_result>> client_inventory_result_;
+        std::vector<uint64_t> client_inventory_result_generation_;
+        std::vector<uint64_t> inventory_result_read_generation_;
+        std::vector<std::optional<mp_inventory_detail>> client_inventory_detail_;
+        std::vector<uint64_t> client_inventory_detail_generation_;
+        std::vector<uint64_t> inventory_detail_read_generation_;
 
         std::unique_ptr<mp_sched> sched_;
         // How long a loopback wire takes to deliver anything. A replacement

@@ -3,7 +3,9 @@
 #if defined( MULTIPLAYER )
 
 #include <string>
+#include <vector>
 
+#include "aim_action.h"
 #include "avatar.h"
 #include "bodypart.h"
 #include "calendar.h"
@@ -14,17 +16,22 @@
 #include "game.h"
 #include "game_test_helper.h"
 #include "item.h"
+#include "item_location.h"
 #include "line.h"
 #include "map.h"
 #include "map_helpers.h"
 #include "map_helpers_tests.h"
+#include "messages.h"
 #include "monster.h"
 #include "mp/mp_context.h"
 #include "mp/mp_interactive.h"
+#include "mp/mp_item_plan.h"
 #include "mp/mp_plan.h"
 #include "mp/mp_resolve.h"
 #include "mp/mp_turn.h"
+#include "mp_plan_test_helpers.h"
 #include "player_helpers.h"
+#include "pocket_type.h"
 #include "string_formatter.h"
 #include "trap.h"
 #include "type_id.h"
@@ -654,6 +661,308 @@ TEST_CASE( "a_fast_monster_acts_in_two_rounds", "[mp]" )
     // travel per round -- not six for the tick.
     CHECK( zombie.get_moves() < after_first );
     CHECK( rl_dist( start, zombie.pos_bub() ) <= 2 );
+}
+
+// --- Item plan executor ---------------------------------------------------
+
+namespace
+{
+
+const itype_id itype_item_test_rock( "test_rock" );
+const itype_id itype_item_test_backpack( "backpack" );
+const itype_id itype_test_multimag_gun( "test_multimag_gun_integral_ammo" );
+const itype_id itype_test_multimag_aux( "test_multimag_aux_gun" );
+const itype_id itype_test_glockmag( "glockmag" );
+const itype_id itype_test_9mm( "9mm" );
+const itype_id itype_test_battery( "battery" );
+const itype_id itype_test_heavy_battery( "heavy_battery_cell" );
+
+std::string item_map_id( const tripoint_bub_ms &pos )
+{
+    return string_format( "map:%d:%d:%d", pos.x(), pos.y(), pos.z() );
+}
+
+int64_t item_add_rock( avatar &who )
+{
+    item &rock = who.inv->add_item( item( itype_item_test_rock ) );
+    return rock.uid().get_value();
+}
+
+mp_item_step item_transfer( const uint32_t id, const int64_t uid,
+                            const std::string &destination, const std::string &label = "TEST rock" )
+{
+    mp_item_step step;
+    step.step_id = id;
+    step.action = aim_action_kind::transfer;
+    step.item = uid;
+    step.source.id = "inventory";
+    step.destination.id = destination;
+    step.quantity = 1;
+    step.label = label;
+    return step;
+}
+
+mp_item_step item_unload( const uint32_t id, const int64_t uid )
+{
+    mp_item_step step;
+    step.step_id = id;
+    step.action = aim_action_kind::unload;
+    step.item = uid;
+    step.source.id = "inventory";
+    step.destination.id = "inventory";
+    step.quantity = 1;
+    step.label = "test multimag gun";
+    return step;
+}
+
+bool item_log_contains( const std::string &text )
+{
+    for( const std::pair<std::string, std::string> &entry : Messages::recent_messages( 50 ) ) {
+        if( entry.second.find( text ) != std::string::npos ) {
+            return true;
+        }
+    }
+    return false;
+}
+
+} // namespace
+
+TEST_CASE( "mp_item_plan_step_starts_one_activity", "[mp][aim]" )
+{
+    restore_active_state restore;
+    mp_plan_test::setup_plan_test( 2 );
+
+    avatar &u = g->player_at( 0 );
+    u.set_moves( 1000 );
+    const int64_t uid = item_add_rock( u );
+    std::string err;
+    REQUIRE( mp_item_plan_submit( 0, {
+        item_transfer( 1, uid, item_map_id( u.pos_bub() + tripoint_rel_ms::east ) ),
+        item_transfer( 2, uid, item_map_id( u.pos_bub() + tripoint_rel_ms::west ) )
+    }, err ) );
+    REQUIRE( mp_item_plan_start( 0, err ) );
+
+    REQUIRE( mp_item_plan_step( 0, err ) );
+    CHECK( err.empty() );
+    std::vector<mp_item_step> steps = mp_item_plan_steps( 0 );
+    REQUIRE( steps.size() == 2 );
+    CHECK( steps[0].status == mp_item_status::active );
+    CHECK( steps[1].status == mp_item_status::queued );
+    CHECK_FALSE( u.activity.is_null() );
+
+    // The activity is still running: the next call starts nothing.
+    CHECK_FALSE( mp_item_plan_step( 0, err ) );
+    steps = mp_item_plan_steps( 0 );
+    CHECK( steps[0].status == mp_item_status::active );
+    CHECK( steps[1].status == mp_item_status::queued );
+}
+
+TEST_CASE( "mp_item_plan_skips_missing_item_and_logs", "[mp][aim]" )
+{
+    restore_active_state restore;
+    mp_plan_test::setup_plan_test( 2 );
+
+    avatar &u = g->player_at( 0 );
+    u.set_moves( 1000 );
+    const int64_t uid = item_add_rock( u );
+    Messages::clear_messages();
+    std::string err;
+    REQUIRE( mp_item_plan_submit( 0, {
+        item_transfer( 1, 999999, item_map_id( u.pos_bub() + tripoint_rel_ms::east ) ),
+        item_transfer( 2, uid, item_map_id( u.pos_bub() + tripoint_rel_ms::west ) )
+    }, err ) );
+    REQUIRE( mp_item_plan_start( 0, err ) );
+
+    REQUIRE( mp_item_plan_step( 0, err ) );
+    CHECK_FALSE( err.empty() );
+    std::vector<mp_item_step> steps = mp_item_plan_steps( 0 );
+    REQUIRE( steps.size() == 2 );
+    CHECK( steps[0].status == mp_item_status::skipped );
+    CHECK( steps[0].reason == "The item is no longer there." );
+    // One bad step does not stall the queue: the next one started in the same
+    // call.
+    CHECK( steps[1].status == mp_item_status::active );
+    CHECK_FALSE( u.activity.is_null() );
+    CHECK( item_log_contains(
+               "Cannot place your TEST rock here because The item is no longer there.." ) );
+}
+
+TEST_CASE( "mp_item_plan_skips_full_destination", "[mp][aim]" )
+{
+    restore_active_state restore;
+    mp_plan_test::setup_plan_test( 2 );
+
+    avatar &u = g->player_at( 0 );
+    u.set_moves( 1000 );
+    item_location bag = u.i_add( item( itype_item_test_backpack ) );
+    REQUIRE( bag );
+    const int64_t bag_uid = bag->uid().get_value();
+    int guard = 0;
+    while( guard++ < 200 && bag->can_contain( item( itype_item_test_rock ) ).success() ) {
+        bag->put_in( item( itype_item_test_rock ), pocket_type::CONTAINER );
+    }
+    REQUIRE_FALSE( bag->can_contain( item( itype_item_test_rock ) ).success() );
+    const size_t bag_items = bag->all_items_top().size();
+    const int64_t uid = item_add_rock( u );
+    REQUIRE( u.inv->amount_of( itype_item_test_rock ) == 1 );
+
+    std::string err;
+    REQUIRE( mp_item_plan_submit( 0, {
+        item_transfer( 1, uid, "container:" + std::to_string( bag_uid ) ),
+        item_transfer( 2, uid, item_map_id( u.pos_bub() + tripoint_rel_ms::east ) )
+    }, err ) );
+    REQUIRE( mp_item_plan_start( 0, err ) );
+
+    REQUIRE( mp_item_plan_step( 0, err ) );
+    const std::vector<mp_item_step> steps = mp_item_plan_steps( 0 );
+    REQUIRE( steps.size() == 2 );
+    CHECK( steps[0].status == mp_item_status::skipped );
+    CHECK_FALSE( steps[0].reason.empty() );
+    CHECK( steps[1].status == mp_item_status::active );
+    // The refused item did not move and was not duplicated.
+    CHECK( u.inv->amount_of( itype_item_test_rock ) == 1 );
+    CHECK( bag->all_items_top().size() == bag_items );
+}
+
+TEST_CASE( "mp_item_plan_never_prompts", "[mp][aim]" )
+{
+    restore_active_state restore;
+    mp_plan_test::setup_plan_test( 2 );
+
+    avatar &u = g->player_at( 0 );
+    u.set_moves( 1000 );
+    // Two unload sources and no explicit ammo choice: the text menu would ask
+    // "Unload which source?". A plan must skip instead.
+    item gun( itype_test_multimag_gun );
+    item battery( itype_test_heavy_battery );
+    battery.ammo_set( itype_test_battery, 100 );
+    REQUIRE( gun.put_in( battery, pocket_type::MAGAZINE_WELL ).success() );
+    REQUIRE( gun.put_in( item( itype_test_9mm, calendar::turn, 1 ),
+                         pocket_type::MAGAZINE ).success() );
+    item aux( itype_test_multimag_aux );
+    item mag( itype_test_glockmag );
+    REQUIRE( mag.put_in( item( itype_test_9mm, calendar::turn, 15 ),
+                         pocket_type::MAGAZINE ).success() );
+    REQUIRE( aux.put_in( std::move( mag ), pocket_type::MAGAZINE_WELL ).success() );
+    REQUIRE( gun.put_in( std::move( aux ), pocket_type::MOD ).success() );
+    item_location gun_loc = u.i_add( gun );
+    REQUIRE( gun_loc );
+    REQUIRE( aim_unload_sources( gun_loc ).size() >= 2 );
+    const int64_t gun_uid = gun_loc->uid().get_value();
+    const int64_t rock_uid = item_add_rock( u );
+
+    std::string err;
+    REQUIRE( mp_item_plan_submit( 0, {
+        item_unload( 1, gun_uid ),
+        item_transfer( 2, rock_uid, item_map_id( u.pos_bub() + tripoint_rel_ms::east ) )
+    }, err ) );
+    REQUIRE( mp_item_plan_start( 0, err ) );
+
+    REQUIRE( mp_item_plan_step( 0, err ) );
+    const std::vector<mp_item_step> steps = mp_item_plan_steps( 0 );
+    REQUIRE( steps.size() == 2 );
+    CHECK( steps[0].status == mp_item_status::skipped );
+    CHECK( steps[0].reason.find( "source" ) != std::string::npos );
+    CHECK( steps[1].status == mp_item_status::active );
+    // Nothing opened a menu: the executor runs non-interactively.
+    CHECK_FALSE( mp_interactive::menu_cancelled() );
+}
+
+TEST_CASE( "mp_item_plan_continues_next_round", "[mp][aim]" )
+{
+    restore_active_state restore;
+    mp_plan_test::setup_plan_test( 2 );
+
+    avatar &u = g->player_at( 0 );
+    u.set_moves( 1000 );
+    const int64_t uid = item_add_rock( u );
+    std::string err;
+    REQUIRE( mp_item_plan_submit( 0, {
+        item_transfer( 1, uid, item_map_id( u.pos_bub() + tripoint_rel_ms::east ) ),
+        item_transfer( 2, uid, item_map_id( u.pos_bub() + tripoint_rel_ms::west ) )
+    }, err ) );
+    REQUIRE( mp_item_plan_start( 0, err ) );
+    REQUIRE( mp_item_plan_step( 0, err ) );
+
+    // An activity that does not finish holds the queue; the resolver starts
+    // nothing more.
+    mp_resolve_round( 2 );
+    std::vector<mp_item_step> steps = mp_item_plan_steps( 0 );
+    REQUIRE( steps.size() == 2 );
+    CHECK( steps[0].status == mp_item_status::active );
+    CHECK( steps[1].status == mp_item_status::queued );
+    CHECK( mp_item_plan_is_running( 0 ) );
+
+    // The activity ends and the round reset empties the plan slot; the queue
+    // itself is still the committed intent and the next step starts.
+    u.cancel_activity();
+    mp_plan_reset_round();
+    CHECK( mp_plan_of( 0 ).kind == mp_plan_kind::none );
+    mp_resolve_round( 2 );
+    steps = mp_item_plan_steps( 0 );
+    REQUIRE( steps.size() == 2 );
+    CHECK( steps[0].status == mp_item_status::done );
+    CHECK( steps[1].status == mp_item_status::active );
+    CHECK_FALSE( u.activity.is_null() );
+}
+
+TEST_CASE( "mp_item_plan_cancel_left_active_step_completes", "[mp][aim]" )
+{
+    restore_active_state restore;
+    mp_plan_test::setup_plan_test( 2 );
+
+    avatar &u = g->player_at( 0 );
+    u.set_moves( 1000 );
+    const int64_t uid = item_add_rock( u );
+    std::string err;
+    REQUIRE( mp_item_plan_submit( 0, {
+        item_transfer( 1, uid, item_map_id( u.pos_bub() + tripoint_rel_ms::east ) ),
+        item_transfer( 2, uid, item_map_id( u.pos_bub() + tripoint_rel_ms::west ) )
+    }, err ) );
+    REQUIRE( mp_item_plan_start( 0, err ) );
+    REQUIRE( mp_item_plan_step( 0, err ) );
+    REQUIRE( mp_item_plan_steps( 0 )[0].status == mp_item_status::active );
+
+    mp_item_plan_cancel( 0 );
+    std::vector<mp_item_step> steps = mp_item_plan_steps( 0 );
+    REQUIRE( steps.size() == 1 );
+    CHECK( steps[0].status == mp_item_status::active );
+    CHECK_FALSE( mp_item_plan_is_running( 0 ) );
+
+    // The cancel-left activity ends later; the step is marked done even though
+    // the queue is no longer running.
+    u.cancel_activity();
+    mp_resolve_round( 2 );
+    steps = mp_item_plan_steps( 0 );
+    REQUIRE( steps.size() == 1 );
+    CHECK( steps[0].status == mp_item_status::done );
+    CHECK_FALSE( mp_item_plan_is_running( 0 ) );
+}
+
+TEST_CASE( "mp_plan_pass_is_refused_while_the_item_queue_runs", "[mp][aim]" )
+{
+    restore_active_state restore;
+    mp_plan_test::setup_plan_test( 2 );
+
+    avatar &u = g->player_at( 0 );
+    u.set_moves( 1000 );
+    const int64_t uid = item_add_rock( u );
+    std::string err;
+    REQUIRE( mp_item_plan_submit( 0, {
+        item_transfer( 1, uid, item_map_id( u.pos_bub() + tripoint_rel_ms::east ) )
+    }, err ) );
+    REQUIRE( mp_item_plan_start( 0, err ) );
+
+    mp_plan_pass( 0 );
+    CHECK_FALSE( mp_plan_is_passed( 0 ) );
+    CHECK( mp_plan_error( 0 ) == "an item plan is running; cancel it first" );
+    CHECK( mp_item_plan_is_running( 0 ) );
+    // The pass spent nothing.
+    CHECK( u.get_moves() == 1000 );
+
+    // The round still runs the queue; the refused pass did not suppress it.
+    mp_resolve_round( 2 );
+    CHECK( mp_item_plan_steps( 0 )[0].status == mp_item_status::active );
 }
 
 #endif // MULTIPLAYER

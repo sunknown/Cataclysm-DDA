@@ -4,20 +4,28 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <thread>
 #include <vector>
 
 #include "avatar.h"
+#include "aim_action.h"
+#include "aim_snapshot.h"
 #include "cata_assert.h"
 #include "cata_scope_helpers.h"
 #include "debug.h"
 #include "game.h"
 #include "game_constants.h"
+#include "item.h"
+#include "item_location.h"
+#include "item_uid.h"
+#include "itype.h"
 #include "map.h"
 #include "messages.h"
 #include "mod_manager.h"
@@ -25,10 +33,12 @@
 #include "popup.h"
 #include "string_formatter.h"
 #include "translations.h"
+#include "units.h"
 #include "worldfactory.h"
 #include "mp/mp_context.h"
 #include "mp/mp_character_card.h"
 #include "mp/mp_join_menu.h"
+#include "mp/mp_item_plan.h"
 #include "mp/mp_log.h"
 #include "mp/mp_placement.h"
 #include "mp/mp_plan.h"
@@ -412,6 +422,310 @@ void mp_server_broadcast_phase()
         if( holder ) {
             send_control( *holder, msg );
         }
+    }
+}
+
+// --- Native inventory stream ---------------------------------------------
+
+namespace
+{
+
+// A wire field is bounded by the codec; cut on a UTF-8 boundary so the body
+// stays valid text rather than splitting a codepoint.
+std::string inventory_text( const std::string &text, const size_t limit )
+{
+    if( text.size() <= limit ) {
+        return text;
+    }
+    size_t cut = limit;
+    while( cut > 0 && ( static_cast<unsigned char>( text[cut] ) & 0xC0 ) == 0x80 ) {
+        --cut;
+    }
+    return text.substr( 0, cut );
+}
+
+mp_inventory_action inventory_action_of( const aim_action_entry &entry )
+{
+    mp_inventory_action out;
+    out.action_id = inventory_text( entry.action_id, MP_INVENTORY_MAX_TEXT );
+    out.label = inventory_text( entry.label, MP_INVENTORY_MAX_TEXT );
+    out.available = entry.available;
+    out.reason = inventory_text( entry.reason, MP_INVENTORY_MAX_REASON );
+    for( const aim_action_choice_requirement &choice : entry.required_choices ) {
+        if( out.required_choices.size() >= MP_INVENTORY_MAX_CHOICES ) {
+            break;
+        }
+        mp_inventory_choice wire;
+        wire.name = inventory_text( choice.name, MP_INVENTORY_MAX_TEXT );
+        for( const int64_t option : choice.item_options ) {
+            if( wire.item_options.size() >= MP_INVENTORY_MAX_OPTIONS ) {
+                break;
+            }
+            wire.item_options.push_back( option );
+        }
+        out.required_choices.push_back( std::move( wire ) );
+    }
+    return out;
+}
+
+mp_inventory_snapshot inventory_snapshot_of( Character &who, const uint32_t rev )
+{
+    mp_inventory_snapshot out;
+    out.rev = rev;
+    const tripoint_bub_ms pos = who.pos_bub();
+    out.x = pos.x();
+    out.y = pos.y();
+    out.z = pos.z();
+    out.moves = who.get_moves();
+    out.carried_weight = units::to_gram( who.weight_carried() );
+    out.carried_volume = units::to_milliliter( who.volume_carried() );
+
+    const aim_snapshot snap = aim_build_snapshot( who, rev );
+    out.areas.reserve( snap.areas.size() );
+    for( const aim_area_row &row : snap.areas ) {
+        mp_inventory_area area;
+        area.id = inventory_text( row.id, MP_INVENTORY_MAX_TEXT );
+        area.label = inventory_text( row.label, MP_INVENTORY_MAX_TEXT );
+        area.x = row.pos.x();
+        area.y = row.pos.y();
+        area.z = row.pos.z();
+        area.in_vehicle = row.in_vehicle;
+        area.part = row.vehicle_part;
+        area.container = row.container_uid;
+        area.weight = units::to_gram( row.weight );
+        area.volume = units::to_milliliter( row.volume );
+        out.areas.push_back( std::move( area ) );
+    }
+    out.items.reserve( snap.items.size() );
+    for( const aim_item_row &row : snap.items ) {
+        mp_inventory_item item;
+        item.uid = row.uid;
+        item.parent_uid = row.parent_uid;
+        item.area = inventory_text( row.area, MP_INVENTORY_MAX_TEXT );
+        item.name = inventory_text( row.name, MP_INVENTORY_MAX_TEXT );
+        item.type = inventory_text( row.type_id, MP_INVENTORY_MAX_TEXT );
+        item.category = inventory_text( row.category, MP_INVENTORY_MAX_TEXT );
+        item.count = row.count;
+        item.weight = units::to_gram( row.weight );
+        item.volume = units::to_milliliter( row.volume );
+        item.length = units::to_millimeter( row.length );
+        item.favorite = row.favorite;
+        item.worn = row.worn;
+        item.wielded = row.wielded;
+        item.container = row.container;
+        item.sealed = row.sealed;
+        for( const aim_action_entry &action : row.actions ) {
+            if( item.actions.size() >= MP_INVENTORY_MAX_ACTIONS ) {
+                break;
+            }
+            item.actions.push_back( inventory_action_of( action ) );
+        }
+        out.items.push_back( std::move( item ) );
+    }
+    return out;
+}
+
+mp_inventory_detail inventory_detail_of( Character &who, const int64_t uid,
+        const uint32_t rev )
+{
+    mp_inventory_detail out;
+    out.rev = rev;
+    out.item_uid = uid;
+    const item_location loc = aim_find_item( who, item_uid( uid ) );
+    if( !loc || loc.get_item() == nullptr ) {
+        return out;
+    }
+    out.name = inventory_text( loc->tname(), MP_INVENTORY_MAX_TEXT );
+    std::string info = loc->tname();
+    if( loc->type != nullptr && !loc->type->description.empty() ) {
+        info += "\n\n";
+        info += loc->type->description.translated();
+    }
+    out.info = inventory_text( info, MP_INVENTORY_MAX_INFO );
+    for( const aim_action_entry &action : aim_available_actions( who, loc ) ) {
+        if( out.actions.size() >= MP_INVENTORY_MAX_ACTIONS ) {
+            break;
+        }
+        out.actions.push_back( inventory_action_of( action ) );
+    }
+    return out;
+}
+
+// FNV-1a over the body with the digits after `rev` skipped, so an unchanged
+// inventory hashes equal across revisions. Mirrors mp_log_hash.
+uint64_t inventory_body_hash( const std::string &body )
+{
+    size_t skip_begin = std::string::npos;
+    size_t skip_end = std::string::npos;
+    const size_t rev_pos = body.find( "\"rev\":" );
+    if( rev_pos != std::string::npos ) {
+        size_t i = rev_pos + 6;
+        while( i < body.size() &&
+               std::isspace( static_cast<unsigned char>( body[i] ) ) ) {
+            ++i;
+        }
+        skip_begin = i;
+        while( i < body.size() && std::isdigit( static_cast<unsigned char>( body[i] ) ) ) {
+            ++i;
+        }
+        skip_end = i;
+    }
+    uint64_t hash = 1469598103934665603ull;
+    for( size_t i = 0; i < body.size(); i++ ) {
+        if( i >= skip_begin && i < skip_end ) {
+            continue;
+        }
+        hash ^= static_cast<unsigned char>( body[i] );
+        hash *= 1099511628211ull;
+    }
+    return hash;
+}
+
+void fill_plan_rows( mp_inventory_snapshot &snap, const size_t slot )
+{
+    for( const mp_item_step &step : mp_item_plan_steps( slot ) ) {
+        if( snap.plan.size() >= MP_INVENTORY_MAX_STEPS ) {
+            break;
+        }
+        mp_inventory_plan_row row;
+        row.step_id = step.step_id;
+        row.action = mp_item_action_name( step.action );
+        row.item_uid = step.item;
+        row.source = inventory_text( step.source.id, MP_INVENTORY_MAX_TEXT );
+        row.destination = inventory_text( step.destination.id, MP_INVENTORY_MAX_TEXT );
+        row.quantity = step.quantity;
+        row.label = inventory_text( step.label, MP_INVENTORY_MAX_TEXT );
+        row.status = mp_item_status_name( step.status );
+        row.reason = inventory_text( step.reason, MP_INVENTORY_MAX_REASON );
+        snap.plan.push_back( std::move( row ) );
+    }
+}
+
+} // namespace
+
+void mp_server_send_inventory_result( const size_t slot, const uint32_t step_id )
+{
+    mp_session *const session = mp_session_of_slot( slot );
+    if( session == nullptr || !session->transport ||
+        !session->transport->connected() ||
+        ( session->caps & MP_CAP_INVENTORY ) == 0 ) {
+        return;
+    }
+    bool open = false;
+    {
+        std::lock_guard<std::mutex> lock( session->inbox_mutex );
+        open = session->inventory_open;
+    }
+    if( !open ) {
+        return;
+    }
+    const std::vector<mp_item_step> steps = mp_item_plan_steps( slot );
+    const auto found = std::find_if( steps.begin(), steps.end(),
+    [step_id]( const mp_item_step & step ) {
+        return step.step_id == step_id;
+    } );
+    if( found == steps.end() ) {
+        return;
+    }
+    mp_control msg;
+    msg.kind = mp_control_kind::inventory_result;
+    msg.inventory_result.rev = session->inventory_rev;
+    msg.inventory_result.step_id = step_id;
+    msg.inventory_result.status = mp_item_status_name( found->status );
+    msg.inventory_result.reason =
+        inventory_text( found->reason, MP_INVENTORY_MAX_REASON );
+    send_control( *session, msg );
+}
+
+void mp_item_plan_flush( const size_t slot )
+{
+    mp_session *const session = mp_session_of_slot( slot );
+    if( session == nullptr || !session->transport ||
+        !session->transport->connected() ||
+        ( session->caps & MP_CAP_INVENTORY ) == 0 ) {
+        return;
+    }
+    bool open = false;
+    std::optional<int64_t> detail;
+    {
+        std::lock_guard<std::mutex> lock( session->inbox_mutex );
+        open = session->inventory_open;
+        if( open ) {
+            detail = session->inventory_detail_pending;
+        }
+    }
+    if( !open ) {
+        // A closed screen keeps nothing for the next open to reuse: the
+        // inventory may have changed while it was away.
+        session->inventory_hash = 0;
+        session->inventory_sent_once = false;
+        return;
+    }
+    if( slot >= g->player_slot_count() ) {
+        return;
+    }
+    if( !mp_in_world_phase() ) {
+        // A seat's own thread sees its data in g->u/player_at(0) while it holds
+        // the baton; reading player_at(slot) there would describe another seat.
+        // The world-phase flush is the only place this is safe without an
+        // activation, and the world poll reaches it promptly.
+        return;
+    }
+    Character &who = g->player_at( slot );
+
+    // The rev is only a sequence: the hash is computed over the body without
+    // it, so a round that changed nothing sends nothing.
+    mp_inventory_snapshot snap = inventory_snapshot_of( who, session->inventory_rev + 1 );
+    fill_plan_rows( snap, slot );
+    if( snap.areas.size() > MP_INVENTORY_MAX_AREAS ||
+        snap.items.size() > MP_INVENTORY_MAX_ITEMS ) {
+        // A body the peer would drop whole is worse than the last good one.
+        return;
+    }
+    mp_control msg;
+    msg.kind = mp_control_kind::inventory_snapshot;
+    msg.inventory_snapshot = std::move( snap );
+    const std::string body = mp_control_to_json( msg );
+    const uint64_t hash = inventory_body_hash( body );
+    if( !session->inventory_sent_once || hash != session->inventory_hash ) {
+        session->inventory_rev = msg.inventory_snapshot.rev;
+        session->inventory_hash = hash;
+        session->inventory_sent_once = true;
+        session->transport->send( mp_wrap( mp_msg_kind::control,
+                                           std::vector<uint8_t>( body.begin(), body.end() ) ) );
+    }
+
+    if( detail ) {
+        // Built after the snapshot so the reply carries the revision the client
+        // has, and only while the seat is still looking at the screen.
+        mp_inventory_detail reply = inventory_detail_of( who, *detail,
+                                    session->inventory_rev );
+        {
+            std::lock_guard<std::mutex> lock( session->inbox_mutex );
+            if( session->inventory_open &&
+                session->inventory_detail_pending == detail ) {
+                session->inventory_detail_pending.reset();
+            } else {
+                return;
+            }
+        }
+        if( reply.name.empty() ) {
+            return;
+        }
+        mp_control detail_msg;
+        detail_msg.kind = mp_control_kind::inventory_detail_reply;
+        detail_msg.inventory_detail_reply = std::move( reply );
+        send_control( *session, detail_msg );
+    }
+}
+
+void mp_server_flush_inventory_all()
+{
+    for( const std::unique_ptr<mp_session> &holder : mp_sessions() ) {
+        if( holder == nullptr || ( holder->caps & MP_CAP_INVENTORY ) == 0 ) {
+            continue;
+        }
+        mp_item_plan_flush( holder->context_index );
     }
 }
 

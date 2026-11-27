@@ -211,6 +211,13 @@ struct item_locator_hint;
 // item_location if not found within the accepted resolution boundary.
 item_location find_item_by_uid( int64_t uid, const item_locator_hint &hint );
 
+// Resolve a uid inside one character's own possessions first -- inventory,
+// worn, wielded and nested content -- then the same bounded world fallback.
+// Unlike the hint overload this needs no character id, so a co-op seat that is
+// not the active avatar still finds its own item.
+class Character;
+item_location find_item_by_uid( Character &who, int64_t uid );
+
 using drop_location = std::pair<item_location, int>;
 using drop_locations = std::list<drop_location>;
 

@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "avatar.h"
+#include "aim_snapshot.h"
 #include "creature.h"
 #include "creature_tracker.h"
 #include "game.h"
@@ -102,6 +103,9 @@ void mp_plan_reset_all()
     // A session start has no queue: the steps name items in a world that is
     // about to be re-read.
     mp_item_plan_reset_all();
+    // Vehicle area ids are session tokens: a new session never reuses one from
+    // the world it is replacing.
+    aim_reset_vehicle_tokens();
 }
 
 void mp_plan_reset_round()
@@ -309,6 +313,13 @@ void mp_plan_pass( const size_t slot )
 {
     ensure_sized();
     if( !seat_exists( slot ) ) {
+        return;
+    }
+    if( mp_item_plan_is_running( slot ) ) {
+        // One intent at a time. A pass would zero the AP and leave the queue
+        // committed, so the resolver would still step it in this tick -- the
+        // seat would act after saying it was done.
+        mp_plan_set_error( slot, "an item plan is running; cancel it first" );
         return;
     }
     mp_plan_slot &entry = g_slots[slot];

@@ -13,6 +13,7 @@
 #include <variant>
 #include <vector>
 
+#include "avatar.h"
 #include "character.h"
 #include "character_id.h"
 #include "color.h"
@@ -1433,8 +1434,24 @@ void item_location::favorite_settings_menu()
     ( *this )->favorite_settings_menu( *this );
 }
 
-// Hint-driven uid resolution with bounded fallback.  No world-wide scan.
+// Resolve a uid inside this character first; the hint overload below adds the
+// bounded world fallback.  No world-wide scan.
 // Returns invalid for items in monster stomachs, portals, or off-bubble.
+item_location find_item_by_uid( Character &who, int64_t uid )
+{
+    if( uid <= 0 ) {
+        return item_location::nowhere;
+    }
+    item *found = retrieve_by_uid( who, uid );
+    if( found != nullptr ) {
+        return item_location( who, found );
+    }
+    item_locator_hint hint;
+    hint.where = item_locator_hint::place::character;
+    hint.location = who.getID();
+    return find_item_by_uid( uid, hint );
+}
+
 item_location find_item_by_uid( int64_t uid, const item_locator_hint &hint )
 {
     if( uid <= 0 ) {
@@ -1476,6 +1493,18 @@ item_location find_item_by_uid( int64_t uid, const item_locator_hint &hint )
         case item_locator_hint::place::character: {
             const character_id *cid = std::get_if<character_id>( &hint.location );
             if( cid != nullptr && cid->is_valid() ) {
+                // A co-op session has several seats, and only the active one is
+                // get_player_character(). The hint names a seat: scan the slot
+                // table so a waiting seat resolves its own items.
+                for( size_t i = 0; i < g->player_slot_count(); ++i ) {
+                    Character &seat = g->player_at( i );
+                    if( seat.getID() == *cid ) {
+                        item_location loc = try_character( &seat );
+                        if( loc ) {
+                            return loc;
+                        }
+                    }
+                }
                 Character &u = get_player_character();
                 if( u.getID() == *cid ) {
                     item_location loc = try_character( &u );

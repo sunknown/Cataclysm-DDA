@@ -94,6 +94,13 @@ struct aim_snapshot {
  */
 aim_snapshot aim_build_snapshot( const Character &who, uint32_t rev );
 
+// The live vehicle behind a session token, or nullptr once it has left the
+// map. The executor resolves a plan's opaque `vehicle:<token>:<part>` area
+// live through this, so a removed vehicle makes the step skip instead of
+// acting on a stale address.
+class vehicle;
+vehicle *aim_vehicle_from_token( uint64_t token );
+
 // Session/test hook: forget every vehicle token so a new session starts at 1.
 void aim_reset_vehicle_tokens();
 

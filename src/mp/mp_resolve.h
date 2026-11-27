@@ -31,16 +31,33 @@ struct mp_plan;
 // to decide whether a monster-only round follows.
 bool mp_resolve_round( size_t player_count );
 
-// Runs one seat's plan under the seat's own context: `move`, `melee` and
-// `pass` are supported in this phase; `ranged`, `use_item` and `interact` are
-// refused with "not in this phase" and spend nothing. Starting the action needs
-// only a seat the availability rule calls `available` -- an empty or negative
-// pool refuses the start -- and the engine then charges its own full price, so
-// the action can leave the seat in debt. A move or attack that the world has
-// invalidated -- the target died, somebody took the tile -- is still charged as
-// a miss; a dead seat acts not at all. An action that reaches a menu gets no
-// interactive answer: the plan fizzles with "needs an interactive choice" and
-// spends nothing.
+// Executes at most one step of a seat's running item queue.
+//
+// Walks the queue in order from the first pending step: a finished activity
+// (the step is `active` and the character's activity is null) is marked done,
+// a running one stops the call, and queued steps are resolved against the live
+// world one by one until one starts. An invalid step -- the item is gone, the
+// destination is full, a choice is missing -- is marked `skipped` with the
+// reason and the walk continues, so one bad step cannot stall the queue. At
+// most one engine activity is assigned per call; an immediate take-off has
+// none and is marked done at once.
+//
+// Every validation and start is non-interactive: a plan never answers a prompt
+// and never opens a menu. On a skip `error` carries the reason; it is empty
+// when nothing was skipped. Returns true when the call consumed a step or
+// changed a step's state.
+bool mp_item_plan_step( size_t slot, std::string &error );
+
+// Runs one seat's plan under the seat's own context: `move`, `melee`, `pass`
+// and `items` are supported in this phase; `ranged`, `use_item` and `interact`
+// are refused with "not in this phase" and spend nothing. Starting the action
+// needs only a seat the availability rule calls `available` -- an empty or
+// negative pool refuses the start -- and the engine then charges its own full
+// price, so the action can leave the seat in debt. A move or attack that the
+// world has invalidated -- the target died, somebody took the tile -- is still
+// charged as a miss; a dead seat acts not at all. An action that reaches a menu
+// gets no interactive answer: the plan fizzles with "needs an interactive
+// choice" and spends nothing.
 void mp_apply_plan( avatar &ava, const mp_plan &plan );
 
 // The three pieces game::world_turn_post() was decomposed into, so a co-op

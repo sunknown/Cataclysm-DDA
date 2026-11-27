@@ -10,19 +10,32 @@
 
 #include "avatar.h"
 #include "avatar_action.h"
+#include "aim_action.h"
+#include "aim_snapshot.h"
+#include "cata_utility.h"
 #include "coordinates.h"
 #include "creature.h"
 #include "creature_tracker.h"
 #include "explosion.h"
 #include "game.h"
+#include "item.h"
+#include "item_location.h"
 #include "line.h"
 #include "map.h"
+#include "messages.h"
 #include "mp/mp_context.h"
 #include "mp/mp_interactive.h"
+#include "mp/mp_item_plan.h"
 #include "mp/mp_plan.h"
 #include "mp/mp_turn.h"
 #include "sounds.h"
 #include "string_formatter.h"
+#include "try_parse_integer.h"
+#include "vehicle.h"
+#include "vpart_position.h"
+#if defined( MP_SERVER )
+#include "mp/mp_server_main.h"
+#endif
 
 namespace
 {
@@ -89,6 +102,196 @@ std::string no_action_reason( const size_t slot, const avatar &ava )
         return ava.get_moves() <= 0 ? "no AP left" : "cannot act right now";
     }
     return mp_action_availability_refusal( mp_turn_player_availability( slot ) );
+}
+
+// The map-pane area a bubble cell belongs to. A tile outside the nine-square
+// window (a dragged vehicle's cargo) is AIM_DRAGGED, which is still a map area
+// for validation and carries the position the actors use.
+aim_location map_location_for( const tripoint_bub_ms &from, const tripoint_bub_ms &pos )
+{
+    if( pos.z() != from.z() ) {
+        return AIM_DRAGGED;
+    }
+    switch( pos.x() - from.x() ) {
+        case -1:
+            switch( pos.y() - from.y() ) {
+                case -1:
+                    return AIM_NORTHWEST;
+                case 0:
+                    return AIM_WEST;
+                case 1:
+                    return AIM_SOUTHWEST;
+                default:
+                    break;
+            }
+            break;
+        case 0:
+            switch( pos.y() - from.y() ) {
+                case -1:
+                    return AIM_NORTH;
+                case 0:
+                    return AIM_CENTER;
+                case 1:
+                    return AIM_SOUTH;
+                default:
+                    break;
+            }
+            break;
+        case 1:
+            switch( pos.y() - from.y() ) {
+                case -1:
+                    return AIM_NORTHEAST;
+                case 0:
+                    return AIM_EAST;
+                case 1:
+                    return AIM_SOUTHEAST;
+                default:
+                    break;
+            }
+            break;
+        default:
+            break;
+    }
+    return AIM_DRAGGED;
+}
+
+bool parse_signed( const std::string &text, long long &out )
+{
+    const ret_val<long long> parsed = try_parse_integer<long long>( text, false );
+    if( !parsed.success() ) {
+        return false;
+    }
+    out = parsed.value();
+    return true;
+}
+
+// Resolves one wire area id against the live world. Missing items, vehicles
+// and parts fail here, which the executor turns into a skipped step: an id is
+// a token from an older snapshot, not a guarantee the world still matches it.
+bool resolve_area( Character &who, const std::string &id, aim_area_ref &out,
+                   std::string &error )
+{
+    out = aim_area_ref();
+    out.pos = who.pos_bub();
+    if( id == "inventory" ) {
+        out.area = AIM_INVENTORY;
+        return true;
+    }
+    if( id == "worn" ) {
+        out.area = AIM_WORN;
+        return true;
+    }
+    if( id == "wielded" ) {
+        out.area = AIM_WIELD;
+        return true;
+    }
+    if( id.compare( 0, 10, "container:" ) == 0 ) {
+        long long uid = 0;
+        if( !parse_signed( id.substr( 10 ), uid ) || uid <= 0 ) {
+            error = _( "That container is no longer there." );
+            return false;
+        }
+        const item_location container = aim_find_item( who, item_uid( uid ) );
+        if( !container || container.get_item() == nullptr ) {
+            error = _( "That container is no longer there." );
+            return false;
+        }
+        out.area = AIM_CONTAINER;
+        out.container = container;
+        return true;
+    }
+    if( id.compare( 0, 4, "map:" ) == 0 ) {
+        const std::vector<std::string> parts = string_split( id.substr( 4 ), ':' );
+        long long x = 0;
+        long long y = 0;
+        long long z = 0;
+        if( parts.size() != 3 || !parse_signed( parts[0], x ) ||
+            !parse_signed( parts[1], y ) || !parse_signed( parts[2], z ) ) {
+            error = _( "That place is no longer there." );
+            return false;
+        }
+        const tripoint_bub_ms pos( static_cast<int>( x ), static_cast<int>( y ),
+                                   static_cast<int>( z ) );
+        if( !get_map().inbounds( pos ) ) {
+            error = _( "That place is no longer there." );
+            return false;
+        }
+        out.pos = pos;
+        out.area = map_location_for( who.pos_bub(), pos );
+        return true;
+    }
+    if( id.compare( 0, 8, "vehicle:" ) == 0 ) {
+        const std::vector<std::string> parts = string_split( id.substr( 8 ), ':' );
+        long long token = 0;
+        long long part = 0;
+        if( parts.size() != 2 || !parse_signed( parts[0], token ) ||
+            !parse_signed( parts[1], part ) || token <= 0 ) {
+            error = _( "That vehicle is no longer there." );
+            return false;
+        }
+        vehicle *const veh = aim_vehicle_from_token( static_cast<uint64_t>( token ) );
+        if( veh == nullptr ) {
+            error = _( "That vehicle is no longer there." );
+            return false;
+        }
+        if( part < 0 || part >= veh->part_count() ) {
+            error = _( "That vehicle part is no longer there." );
+            return false;
+        }
+        out.pos = veh->bub_part_pos( get_map(), static_cast<int>( part ) );
+        out.in_vehicle = true;
+        out.vehicle_part = static_cast<int>( part );
+        out.area = map_location_for( who.pos_bub(), out.pos );
+        return true;
+    }
+    error = _( "That place is no longer there." );
+    return false;
+}
+
+// A step's outcome is sent at once, so a client watching the queue learns about
+// a skip or a completion even when its own turn has not come round again.
+void note_step_result( const size_t slot, const uint32_t step_id )
+{
+#if defined( MP_SERVER )
+    mp_server_send_inventory_result( slot, step_id );
+#else
+    (void)slot;
+    (void)step_id;
+#endif
+}
+
+void set_step_status( const size_t slot, const uint32_t step_id,
+                      const mp_item_status status, std::string reason = {} )
+{
+    mp_item_plan_set_status( slot, step_id, status, std::move( reason ) );
+    note_step_result( slot, step_id );
+}
+
+// The plan-time display name is what the player saw when they queued the step;
+// the live item may already be gone, so it is the only name still available.
+void log_step_skip( const mp_item_step &step, const std::string &reason )
+{
+    const std::string name = step.label.empty() ? std::string( _( "item" ) ) : step.label;
+    add_msg( m_bad, string_format( _( "Cannot place your %s here because %s." ),
+                                   name, reason ) );
+}
+
+// A cancelled queue keeps its active step for the client's display. Once the
+// activity that step started has ended the step is done, even though the queue
+// no longer counts as running and the resolver will not pick the seat up.
+void complete_finished_steps( const size_t slots )
+{
+    for( size_t slot = 0; slot < slots; ++slot ) {
+        Character &who = g->player_at( slot );
+        for( const mp_item_step &step : mp_item_plan_steps( slot ) ) {
+            if( step.status == mp_item_status::active ) {
+                if( who.activity.is_null() ) {
+                    set_step_status( slot, step.step_id, mp_item_status::done );
+                }
+                break;
+            }
+        }
+    }
 }
 
 // Keeps a seat's scene on its character after the character moves: the scene
@@ -349,6 +552,96 @@ void post_group_cleanup( const std::vector<resolution_entry> &entries, const siz
 }
 } // namespace
 
+bool mp_item_plan_step( const size_t slot, std::string &error )
+{
+    error.clear();
+    // Defence in depth: the resolver already runs under one, but a test or a
+    // future caller reaches this directly and a plan may never ask a question.
+    const mp_interactive::scope no_prompts;
+    if( slot >= g->player_slot_count() ) {
+        error = "no such seat";
+        return false;
+    }
+    Character &who = g->player_at( slot );
+    // The queue length at entry bounds the walk: starting a step does not grow
+    // it, and a queue that is being cancelled underneath us cannot keep it
+    // going.
+    const std::vector<mp_item_step> steps = mp_item_plan_steps( slot );
+    bool progressed = false;
+    for( const mp_item_step &step : steps ) {
+        if( step.status == mp_item_status::done ||
+            step.status == mp_item_status::skipped ) {
+            continue;
+        }
+        if( step.status == mp_item_status::active ) {
+            if( !who.activity.is_null() ) {
+                // The previous step's activity is still running. One engine
+                // action at a time; the next round looks again.
+                return progressed;
+            }
+            set_step_status( slot, step.step_id, mp_item_status::done );
+            progressed = true;
+            continue;
+        }
+
+        aim_action_request req;
+        req.step_id = step.step_id;
+        req.action = step.action;
+        req.item = step.item;
+        req.quantity = step.quantity;
+        req.choices = step.choices;
+        std::string reason;
+        if( !resolve_area( who, step.source.id, req.source, reason ) ) {
+            set_step_status( slot, step.step_id, mp_item_status::skipped, reason );
+            log_step_skip( step, reason );
+            error = reason;
+            progressed = true;
+            continue;
+        }
+        if( !step.destination.id.empty() &&
+            !resolve_area( who, step.destination.id, req.destination, reason ) ) {
+            set_step_status( slot, step.step_id, mp_item_status::skipped, reason );
+            log_step_skip( step, reason );
+            error = reason;
+            progressed = true;
+            continue;
+        }
+        if( step.destination.id.empty() ) {
+            // A wear, take-off or unload carries no destination on the wire;
+            // the unloaded contents go to the seat's inventory.
+            req.destination.area = AIM_INVENTORY;
+            req.destination.pos = who.pos_bub();
+        }
+
+        const ret_val<void> valid = aim_action_validate( who, req, false );
+        if( !valid.success() ) {
+            reason = valid.str();
+            set_step_status( slot, step.step_id, mp_item_status::skipped, reason );
+            log_step_skip( step, reason );
+            error = reason;
+            progressed = true;
+            continue;
+        }
+        std::string start_error;
+        if( !aim_action_start( who, req, start_error, false ) ) {
+            set_step_status( slot, step.step_id, mp_item_status::skipped, start_error );
+            log_step_skip( step, start_error );
+            error = start_error;
+            progressed = true;
+            continue;
+        }
+        // An immediate action (a take-off) assigns no activity, so there is
+        // nothing left to wait for; everything else runs in later rounds.
+        if( who.activity.is_null() ) {
+            set_step_status( slot, step.step_id, mp_item_status::done );
+        } else {
+            set_step_status( slot, step.step_id, mp_item_status::active );
+        }
+        return true;
+    }
+    return progressed;
+}
+
 void mp_apply_plan( avatar &ava, const mp_plan &plan )
 {
     // Direct callers (a test, or a future single-plan path) get the same rule
@@ -388,8 +681,12 @@ void mp_apply_plan( avatar &ava, const mp_plan &plan )
             }
             return;
         case mp_plan_kind::items:
-            // The queue executor owns item steps; this plan is only their
-            // intent, so applying it directly spends nothing.
+            // The queue owns the steps; this plan is their intent. One step
+            // per round: the engine activity it starts is left to run.
+            if( slot != no_slot ) {
+                std::string item_error;
+                mp_item_plan_step( slot, item_error );
+            }
             return;
     }
 }
@@ -405,6 +702,9 @@ bool mp_resolve_round( const size_t player_count )
 
     std::vector<resolution_entry> entries;
     const size_t slots = std::min( player_count, g->player_slot_count() );
+    // A queue cancelled while its activity was in flight keeps that step for
+    // the client; the round that follows its activity's end marks it done.
+    complete_finished_steps( slots );
     for( size_t slot = 0; slot < slots; ++slot ) {
         if( !mp_plan_is_ready( slot ) ) {
             continue;
@@ -430,6 +730,19 @@ bool mp_resolve_round( const size_t player_count )
         // Copy: the plan table can grow between reads, and this round works
         // from one snapshot anyway.
         mp_plan plan = mp_plan_of( slot );
+        if( plan.kind == mp_plan_kind::none && mp_item_plan_is_running( slot ) ) {
+            // The round reset empties the plan slot while a multi-round queue
+            // keeps its steps. The queue is the intent, so rebuild it here;
+            // mp_item_plan_is_running() already decided this seat is committed.
+            plan.kind = mp_plan_kind::items;
+            for( const mp_item_step &step : mp_item_plan_steps( slot ) ) {
+                if( step.status == mp_item_status::queued ||
+                    step.status == mp_item_status::active ) {
+                    plan.label = step.label;
+                    break;
+                }
+            }
+        }
         if( plan.kind == mp_plan_kind::none || plan.kind == mp_plan_kind::pass ) {
             continue;
         }

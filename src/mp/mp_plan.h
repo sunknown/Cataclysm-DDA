@@ -88,7 +88,10 @@ void mp_plan_cancel( size_t slot );
 // says why; a negative cost is refused as an invalid plan.
 bool mp_plan_ready( size_t slot, std::string &error );
 
-// Spends everything the seat has left and marks it done for this round.
+// Spends everything the seat has left and marks it done for this round. Refused
+// while an item queue is running: the queue is the seat's intent for the tick,
+// and passing would leave it ready for the resolver to step anyway. The refusal
+// is stored as the seat's error text.
 void mp_plan_pass( size_t slot );
 
 // True when this seat has committed: a ready or passed plan, or a running item
