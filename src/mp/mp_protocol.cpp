@@ -1,6 +1,7 @@
 #include "mp/mp_protocol.h"
 
 #include <algorithm>
+#include <limits>
 #include <sstream>
 
 #include "json.h"
@@ -82,6 +83,24 @@ const char *kind_to_string( const mp_control_kind kind )
             return "party";
         case mp_control_kind::phase:
             return "phase";
+        case mp_control_kind::inventory_open:
+            return "inventory_open";
+        case mp_control_kind::inventory_close:
+            return "inventory_close";
+        case mp_control_kind::inventory_detail:
+            return "inventory_detail";
+        case mp_control_kind::inventory_plan:
+            return "inventory_plan";
+        case mp_control_kind::inventory_start:
+            return "inventory_start";
+        case mp_control_kind::inventory_cancel:
+            return "inventory_cancel";
+        case mp_control_kind::inventory_snapshot:
+            return "inventory_snapshot";
+        case mp_control_kind::inventory_detail_reply:
+            return "inventory_detail_reply";
+        case mp_control_kind::inventory_result:
+            return "inventory_result";
     }
     return "bye";
 }
@@ -118,6 +137,24 @@ bool string_to_kind( const std::string &text, mp_control_kind &out )
         out = mp_control_kind::party;
     } else if( text == "phase" ) {
         out = mp_control_kind::phase;
+    } else if( text == "inventory_open" ) {
+        out = mp_control_kind::inventory_open;
+    } else if( text == "inventory_close" ) {
+        out = mp_control_kind::inventory_close;
+    } else if( text == "inventory_detail" ) {
+        out = mp_control_kind::inventory_detail;
+    } else if( text == "inventory_plan" ) {
+        out = mp_control_kind::inventory_plan;
+    } else if( text == "inventory_start" ) {
+        out = mp_control_kind::inventory_start;
+    } else if( text == "inventory_cancel" ) {
+        out = mp_control_kind::inventory_cancel;
+    } else if( text == "inventory_snapshot" ) {
+        out = mp_control_kind::inventory_snapshot;
+    } else if( text == "inventory_detail_reply" ) {
+        out = mp_control_kind::inventory_detail_reply;
+    } else if( text == "inventory_result" ) {
+        out = mp_control_kind::inventory_result;
     } else {
         return false;
     }
@@ -281,6 +318,492 @@ bool read_lines( const JsonObject &obj, const size_t max_lines,
     return true;
 }
 
+// --- Native inventory codec (capability MP_CAP_INVENTORY) ------------------
+
+bool text_within( const std::string &value, const size_t max )
+{
+    return value.size() <= max;
+}
+
+bool read_text( const JsonObject &obj, const char *const name, const size_t max,
+                std::string &out )
+{
+    if( !obj.has_string( name ) ) {
+        return false;
+    }
+    out = obj.get_string( name );
+    return text_within( out, max );
+}
+
+bool read_int( const JsonObject &obj, const char *const name, int &out )
+{
+    if( !obj.has_int( name ) ) {
+        return false;
+    }
+    out = obj.get_int( name );
+    return true;
+}
+
+bool read_uint32( const JsonObject &obj, const char *const name, uint32_t &out )
+{
+    int64_t value = 0;
+    if( !obj.read( name, value ) || value < 0 ||
+        value > static_cast<int64_t>( std::numeric_limits<uint32_t>::max() ) ) {
+        return false;
+    }
+    out = static_cast<uint32_t>( value );
+    return true;
+}
+
+// Choices are optional one by one: a step that answers no prompt emits the
+// defaults (false/0/empty) and nothing here may infer an answer that was not
+// sent. A member that is present must have its declared type.
+bool optional_bool( const JsonObject &obj, const char *const name, bool &out )
+{
+    if( !obj.has_member( name ) ) {
+        return true;
+    }
+    if( !obj.has_bool( name ) ) {
+        return false;
+    }
+    out = obj.get_bool( name );
+    return true;
+}
+
+bool optional_text( const JsonObject &obj, const char *const name, const size_t max,
+                    std::string &out )
+{
+    if( !obj.has_member( name ) ) {
+        return true;
+    }
+    if( !obj.has_string( name ) ) {
+        return false;
+    }
+    out = obj.get_string( name );
+    return text_within( out, max );
+}
+
+bool read_choices( const JsonObject &obj, mp_inventory_choices &out )
+{
+    obj.allow_omitted_members();
+    return optional_bool( obj, "wear_instead_of_wield", out.wear_instead_of_wield ) &&
+           optional_bool( obj, "spill_contents", out.spill_contents ) &&
+           optional_bool( obj, "confirm_favorites", out.confirm_favorites ) &&
+           optional_bool( obj, "move_as_much", out.move_as_much ) &&
+           optional_bool( obj, "thief", out.thief ) &&
+           ( !obj.has_member( "ammo" ) || obj.read( "ammo", out.ammo ) ) &&
+           optional_text( obj, "action_id", MP_INVENTORY_MAX_TEXT, out.action_id ) &&
+           optional_text( obj, "action_params", MP_INVENTORY_MAX_TEXT, out.action_params );
+}
+
+void write_step( JsonOut &jo, const mp_inventory_step &step )
+{
+    jo.start_object();
+    jo.member( "step_id", static_cast<int64_t>( step.step_id ) );
+    jo.member( "action", step.action );
+    jo.member( "item_uid", step.item_uid );
+    jo.member( "source", step.source );
+    jo.member( "destination", step.destination );
+    jo.member( "quantity", step.quantity );
+    jo.member( "label", step.label );
+    jo.member( "choices" );
+    jo.start_object();
+    jo.member( "wear_instead_of_wield", step.choices.wear_instead_of_wield );
+    jo.member( "spill_contents", step.choices.spill_contents );
+    jo.member( "confirm_favorites", step.choices.confirm_favorites );
+    jo.member( "move_as_much", step.choices.move_as_much );
+    jo.member( "thief", step.choices.thief );
+    jo.member( "ammo", step.choices.ammo );
+    jo.member( "action_id", step.choices.action_id );
+    jo.member( "action_params", step.choices.action_params );
+    jo.end_object();
+    jo.end_object();
+}
+
+bool read_step( const JsonObject &obj, mp_inventory_step &out )
+{
+    obj.allow_omitted_members();
+    if( !read_uint32( obj, "step_id", out.step_id ) ||
+        !read_text( obj, "action", MP_INVENTORY_MAX_TEXT, out.action ) ||
+        !obj.read( "item_uid", out.item_uid ) ||
+        !read_text( obj, "source", MP_INVENTORY_MAX_TEXT, out.source ) ||
+        !read_text( obj, "destination", MP_INVENTORY_MAX_TEXT, out.destination ) ||
+        !read_int( obj, "quantity", out.quantity ) ||
+        !read_text( obj, "label", MP_INVENTORY_MAX_TEXT, out.label ) ||
+        !obj.has_object( "choices" ) ) {
+        return false;
+    }
+    return read_choices( obj.get_object( "choices" ), out.choices );
+}
+
+void write_plan( JsonOut &jo, const mp_inventory_plan &plan )
+{
+    jo.member( "rev", static_cast<int64_t>( plan.rev ) );
+    jo.member( "steps" );
+    jo.start_array();
+    for( const mp_inventory_step &step : plan.steps ) {
+        write_step( jo, step );
+    }
+    jo.end_array();
+}
+
+bool read_plan( const JsonObject &obj, mp_inventory_plan &out )
+{
+    if( !read_uint32( obj, "rev", out.rev ) || !obj.has_array( "steps" ) ) {
+        return false;
+    }
+    JsonArray steps = obj.get_array( "steps" );
+    if( steps.size() > MP_INVENTORY_MAX_STEPS ) {
+        return false;
+    }
+    out.steps.clear();
+    for( size_t i = 0; i < steps.size(); i++ ) {
+        mp_inventory_step step;
+        if( !read_step( steps.get_object( i ), step ) ) {
+            return false;
+        }
+        out.steps.push_back( std::move( step ) );
+    }
+    return true;
+}
+
+void write_actions( JsonOut &jo, const char *const member,
+                    const std::vector<mp_inventory_action> &actions )
+{
+    jo.member( member );
+    jo.start_array();
+    for( const mp_inventory_action &action : actions ) {
+        jo.start_object();
+        jo.member( "action_id", action.action_id );
+        jo.member( "label", action.label );
+        jo.member( "available", action.available );
+        jo.member( "reason", action.reason );
+        jo.member( "required_choices" );
+        jo.start_array();
+        for( const mp_inventory_choice &choice : action.required_choices ) {
+            jo.start_object();
+            jo.member( "name", choice.name );
+            jo.member( "item_options" );
+            jo.start_array();
+            for( const int64_t option : choice.item_options ) {
+                jo.write( option );
+            }
+            jo.end_array();
+            jo.end_object();
+        }
+        jo.end_array();
+        jo.end_object();
+    }
+    jo.end_array();
+}
+
+bool read_actions( const JsonObject &obj, std::vector<mp_inventory_action> &out )
+{
+    if( !obj.has_array( "actions" ) ) {
+        return false;
+    }
+    JsonArray actions = obj.get_array( "actions" );
+    if( actions.size() > MP_INVENTORY_MAX_ACTIONS ) {
+        return false;
+    }
+    out.clear();
+    for( size_t i = 0; i < actions.size(); i++ ) {
+        JsonObject action_obj = actions.get_object( i );
+        action_obj.allow_omitted_members();
+        if( !action_obj.has_string( "action_id" ) ||
+            !action_obj.has_string( "label" ) ||
+            !action_obj.has_bool( "available" ) ||
+            !action_obj.has_string( "reason" ) ||
+            !action_obj.has_array( "required_choices" ) ) {
+            return false;
+        }
+        mp_inventory_action action;
+        action.action_id = action_obj.get_string( "action_id" );
+        action.label = action_obj.get_string( "label" );
+        action.reason = action_obj.get_string( "reason" );
+        action.available = action_obj.get_bool( "available" );
+        if( !text_within( action.action_id, MP_INVENTORY_MAX_TEXT ) ||
+            !text_within( action.label, MP_INVENTORY_MAX_TEXT ) ||
+            !text_within( action.reason, MP_INVENTORY_MAX_REASON ) ) {
+            return false;
+        }
+        JsonArray choices = action_obj.get_array( "required_choices" );
+        if( choices.size() > MP_INVENTORY_MAX_CHOICES ) {
+            return false;
+        }
+        action.required_choices.reserve( choices.size() );
+        for( size_t j = 0; j < choices.size(); j++ ) {
+            JsonObject choice_obj = choices.get_object( j );
+            choice_obj.allow_omitted_members();
+            mp_inventory_choice choice;
+            if( !read_text( choice_obj, "name", MP_INVENTORY_MAX_TEXT, choice.name ) ||
+                !choice_obj.has_array( "item_options" ) ) {
+                return false;
+            }
+            JsonArray options = choice_obj.get_array( "item_options" );
+            if( options.size() > MP_INVENTORY_MAX_OPTIONS ) {
+                return false;
+            }
+            choice.item_options.reserve( options.size() );
+            for( size_t k = 0; k < options.size(); k++ ) {
+                int64_t option = 0;
+                if( !options.read( k, option ) ) {
+                    return false;
+                }
+                choice.item_options.push_back( option );
+            }
+            action.required_choices.push_back( std::move( choice ) );
+        }
+        out.push_back( std::move( action ) );
+    }
+    return true;
+}
+
+bool read_bool( const JsonObject &obj, const char *const name, bool &out )
+{
+    if( !obj.has_bool( name ) ) {
+        return false;
+    }
+    out = obj.get_bool( name );
+    return true;
+}
+
+void write_area( JsonOut &jo, const mp_inventory_area &area )
+{
+    jo.start_object();
+    jo.member( "id", area.id );
+    jo.member( "label", area.label );
+    jo.member( "x", area.x );
+    jo.member( "y", area.y );
+    jo.member( "z", area.z );
+    jo.member( "in_vehicle", area.in_vehicle );
+    jo.member( "part", area.part );
+    jo.member( "container", area.container );
+    jo.member( "weight", area.weight );
+    jo.member( "volume", area.volume );
+    jo.end_object();
+}
+
+bool read_area( const JsonObject &obj, mp_inventory_area &out )
+{
+    obj.allow_omitted_members();
+    return read_text( obj, "id", MP_INVENTORY_MAX_TEXT, out.id ) &&
+           read_text( obj, "label", MP_INVENTORY_MAX_TEXT, out.label ) &&
+           read_int( obj, "x", out.x ) && read_int( obj, "y", out.y ) &&
+           read_int( obj, "z", out.z ) &&
+           read_bool( obj, "in_vehicle", out.in_vehicle ) &&
+           read_int( obj, "part", out.part ) &&
+           obj.read( "container", out.container ) &&
+           obj.read( "weight", out.weight ) && obj.read( "volume", out.volume );
+}
+
+void write_item( JsonOut &jo, const mp_inventory_item &item )
+{
+    jo.start_object();
+    jo.member( "uid", item.uid );
+    jo.member( "parent_uid", item.parent_uid );
+    jo.member( "area", item.area );
+    jo.member( "name", item.name );
+    jo.member( "type", item.type );
+    jo.member( "category", item.category );
+    jo.member( "count", item.count );
+    jo.member( "weight", item.weight );
+    jo.member( "volume", item.volume );
+    jo.member( "length", item.length );
+    jo.member( "favorite", item.favorite );
+    jo.member( "worn", item.worn );
+    jo.member( "wielded", item.wielded );
+    jo.member( "container", item.container );
+    jo.member( "sealed", item.sealed );
+    write_actions( jo, "actions", item.actions );
+    jo.end_object();
+}
+
+bool read_item( const JsonObject &obj, mp_inventory_item &out )
+{
+    obj.allow_omitted_members();
+    return obj.read( "uid", out.uid ) && obj.read( "parent_uid", out.parent_uid ) &&
+           read_text( obj, "area", MP_INVENTORY_MAX_TEXT, out.area ) &&
+           read_text( obj, "name", MP_INVENTORY_MAX_TEXT, out.name ) &&
+           read_text( obj, "type", MP_INVENTORY_MAX_TEXT, out.type ) &&
+           read_text( obj, "category", MP_INVENTORY_MAX_TEXT, out.category ) &&
+           read_int( obj, "count", out.count ) &&
+           obj.read( "weight", out.weight ) && obj.read( "volume", out.volume ) &&
+           obj.read( "length", out.length ) &&
+           read_bool( obj, "favorite", out.favorite ) &&
+           read_bool( obj, "worn", out.worn ) &&
+           read_bool( obj, "wielded", out.wielded ) &&
+           read_bool( obj, "container", out.container ) &&
+           read_bool( obj, "sealed", out.sealed ) &&
+           read_actions( obj, out.actions );
+}
+
+void write_plan_row( JsonOut &jo, const mp_inventory_plan_row &row )
+{
+    jo.start_object();
+    jo.member( "step_id", static_cast<int64_t>( row.step_id ) );
+    jo.member( "action", row.action );
+    jo.member( "item_uid", row.item_uid );
+    jo.member( "source", row.source );
+    jo.member( "destination", row.destination );
+    jo.member( "quantity", row.quantity );
+    jo.member( "label", row.label );
+    jo.member( "status", row.status );
+    jo.member( "reason", row.reason );
+    jo.end_object();
+}
+
+bool read_plan_row( const JsonObject &obj, mp_inventory_plan_row &out )
+{
+    obj.allow_omitted_members();
+    return read_uint32( obj, "step_id", out.step_id ) &&
+           read_text( obj, "action", MP_INVENTORY_MAX_TEXT, out.action ) &&
+           obj.read( "item_uid", out.item_uid ) &&
+           read_text( obj, "source", MP_INVENTORY_MAX_TEXT, out.source ) &&
+           read_text( obj, "destination", MP_INVENTORY_MAX_TEXT, out.destination ) &&
+           read_int( obj, "quantity", out.quantity ) &&
+           read_text( obj, "label", MP_INVENTORY_MAX_TEXT, out.label ) &&
+           read_text( obj, "status", MP_INVENTORY_MAX_TEXT, out.status ) &&
+           read_text( obj, "reason", MP_INVENTORY_MAX_REASON, out.reason );
+}
+
+void write_snapshot( JsonOut &jo, const mp_inventory_snapshot &snap )
+{
+    jo.member( "v", MP_INVENTORY_BODY_VERSION );
+    jo.member( "rev", static_cast<int64_t>( snap.rev ) );
+    jo.member( "x", snap.x );
+    jo.member( "y", snap.y );
+    jo.member( "z", snap.z );
+    jo.member( "moves", snap.moves );
+    jo.member( "carried_weight", snap.carried_weight );
+    jo.member( "carried_volume", snap.carried_volume );
+    jo.member( "areas" );
+    jo.start_array();
+    for( const mp_inventory_area &area : snap.areas ) {
+        write_area( jo, area );
+    }
+    jo.end_array();
+    jo.member( "items" );
+    jo.start_array();
+    for( const mp_inventory_item &item : snap.items ) {
+        write_item( jo, item );
+    }
+    jo.end_array();
+    jo.member( "plan" );
+    jo.start_array();
+    for( const mp_inventory_plan_row &row : snap.plan ) {
+        write_plan_row( jo, row );
+    }
+    jo.end_array();
+}
+
+bool read_snapshot( const JsonObject &obj, mp_inventory_snapshot &out )
+{
+    if( !obj.has_int( "v" ) || obj.get_int( "v" ) != MP_INVENTORY_BODY_VERSION ||
+        !read_uint32( obj, "rev", out.rev ) ||
+        !obj.has_array( "areas" ) || !obj.has_array( "items" ) ||
+        !obj.has_array( "plan" ) ) {
+        return false;
+    }
+    // Position and totals are display hints, not identity: an older body that
+    // omits them reads as zero rather than refusing the whole inventory.
+    out.x = obj.get_int( "x", 0 );
+    out.y = obj.get_int( "y", 0 );
+    out.z = obj.get_int( "z", 0 );
+    out.moves = obj.get_int( "moves", 0 );
+    out.carried_weight = 0;
+    out.carried_volume = 0;
+    if( obj.has_member( "carried_weight" ) && !obj.read( "carried_weight", out.carried_weight ) ) {
+        return false;
+    }
+    if( obj.has_member( "carried_volume" ) && !obj.read( "carried_volume", out.carried_volume ) ) {
+        return false;
+    }
+
+    JsonArray areas = obj.get_array( "areas" );
+    if( areas.size() > MP_INVENTORY_MAX_AREAS ) {
+        return false;
+    }
+    out.areas.clear();
+    out.areas.reserve( areas.size() );
+    for( size_t i = 0; i < areas.size(); i++ ) {
+        mp_inventory_area area;
+        if( !read_area( areas.get_object( i ), area ) ) {
+            return false;
+        }
+        out.areas.push_back( std::move( area ) );
+    }
+
+    JsonArray items = obj.get_array( "items" );
+    if( items.size() > MP_INVENTORY_MAX_ITEMS ) {
+        return false;
+    }
+    out.items.clear();
+    out.items.reserve( items.size() );
+    for( size_t i = 0; i < items.size(); i++ ) {
+        mp_inventory_item item;
+        if( !read_item( items.get_object( i ), item ) ) {
+            return false;
+        }
+        out.items.push_back( std::move( item ) );
+    }
+
+    JsonArray plan = obj.get_array( "plan" );
+    if( plan.size() > MP_INVENTORY_MAX_STEPS ) {
+        return false;
+    }
+    out.plan.clear();
+    out.plan.reserve( plan.size() );
+    for( size_t i = 0; i < plan.size(); i++ ) {
+        mp_inventory_plan_row row;
+        if( !read_plan_row( plan.get_object( i ), row ) ) {
+            return false;
+        }
+        out.plan.push_back( std::move( row ) );
+    }
+    return true;
+}
+
+void write_detail( JsonOut &jo, const mp_inventory_detail &detail )
+{
+    jo.member( "v", MP_INVENTORY_BODY_VERSION );
+    jo.member( "rev", static_cast<int64_t>( detail.rev ) );
+    jo.member( "item_uid", detail.item_uid );
+    jo.member( "name", detail.name );
+    jo.member( "info", detail.info );
+    write_actions( jo, "actions", detail.actions );
+}
+
+bool read_detail( const JsonObject &obj, mp_inventory_detail &out )
+{
+    if( !obj.has_int( "v" ) || obj.get_int( "v" ) != MP_INVENTORY_BODY_VERSION ||
+        !read_uint32( obj, "rev", out.rev ) ||
+        !obj.read( "item_uid", out.item_uid ) ||
+        !read_text( obj, "name", MP_INVENTORY_MAX_TEXT, out.name ) ||
+        !read_text( obj, "info", MP_INVENTORY_MAX_INFO, out.info ) ) {
+        return false;
+    }
+    return read_actions( obj, out.actions );
+}
+
+void write_result( JsonOut &jo, const mp_inventory_result &result )
+{
+    jo.member( "v", MP_INVENTORY_BODY_VERSION );
+    jo.member( "rev", static_cast<int64_t>( result.rev ) );
+    jo.member( "step_id", static_cast<int64_t>( result.step_id ) );
+    jo.member( "status", result.status );
+    jo.member( "reason", result.reason );
+}
+
+bool read_result( const JsonObject &obj, mp_inventory_result &out )
+{
+    return obj.has_int( "v" ) && obj.get_int( "v" ) == MP_INVENTORY_BODY_VERSION &&
+           read_uint32( obj, "rev", out.rev ) &&
+           read_uint32( obj, "step_id", out.step_id ) &&
+           read_text( obj, "status", MP_INVENTORY_MAX_TEXT, out.status ) &&
+           read_text( obj, "reason", MP_INVENTORY_MAX_REASON, out.reason );
+}
+
 } // namespace
 
 std::string mp_control_to_json( const mp_control &msg )
@@ -391,6 +914,27 @@ std::string mp_control_to_json( const mp_control &msg )
             break;
         case mp_control_kind::phase:
             jo.member( "phase", static_cast<int>( msg.phase ) );
+            break;
+        case mp_control_kind::inventory_open:
+        case mp_control_kind::inventory_close:
+        case mp_control_kind::inventory_start:
+        case mp_control_kind::inventory_cancel:
+            // No body: each acts on the seat's existing screen/plan state.
+            break;
+        case mp_control_kind::inventory_detail:
+            jo.member( "item_uid", msg.inventory_detail.item_uid );
+            break;
+        case mp_control_kind::inventory_plan:
+            write_plan( jo, msg.inventory_plan );
+            break;
+        case mp_control_kind::inventory_snapshot:
+            write_snapshot( jo, msg.inventory_snapshot );
+            break;
+        case mp_control_kind::inventory_detail_reply:
+            write_detail( jo, msg.inventory_detail_reply );
+            break;
+        case mp_control_kind::inventory_result:
+            write_result( jo, msg.inventory_result );
             break;
     }
     jo.end_object();
@@ -599,6 +1143,37 @@ bool mp_control_from_json( const std::string &text, mp_control &out )
             case mp_control_kind::phase:
                 msg.phase = static_cast<uint8_t>(
                                 std::clamp( obj.get_int( "phase" ), 0, 255 ) );
+                break;
+            case mp_control_kind::inventory_open:
+            case mp_control_kind::inventory_close:
+            case mp_control_kind::inventory_start:
+            case mp_control_kind::inventory_cancel:
+                // No body; the kind alone is the whole message.
+                break;
+            case mp_control_kind::inventory_detail:
+                if( !obj.read( "item_uid", msg.inventory_detail.item_uid ) ) {
+                    return false;
+                }
+                break;
+            case mp_control_kind::inventory_plan:
+                if( !read_plan( obj, msg.inventory_plan ) ) {
+                    return false;
+                }
+                break;
+            case mp_control_kind::inventory_snapshot:
+                if( !read_snapshot( obj, msg.inventory_snapshot ) ) {
+                    return false;
+                }
+                break;
+            case mp_control_kind::inventory_detail_reply:
+                if( !read_detail( obj, msg.inventory_detail_reply ) ) {
+                    return false;
+                }
+                break;
+            case mp_control_kind::inventory_result:
+                if( !read_result( obj, msg.inventory_result ) ) {
+                    return false;
+                }
                 break;
         }
         out = msg;

@@ -277,11 +277,12 @@ TEST_CASE( "mp_control_round_trips_a_hello_ack_with_capabilities", "[mp]" )
     REQUIRE( mp_control_from_json( mp_control_to_json( sent ), got ) );
     CHECK( got.kind == mp_control_kind::hello_ack );
     CHECK( got.hello_ack.accepted );
-    CHECK( got.hello_ack.caps == 7u );
+    CHECK( got.hello_ack.caps == 15u );
     CHECK( MP_CAP_SCENE == 1u );
     CHECK( MP_CAP_LOG == 2u );
     CHECK( MP_CAP_DESCRIBE == 4u );
-    CHECK( MP_SERVER_CAPS == 7u );
+    CHECK( MP_CAP_INVENTORY == 8u );
+    CHECK( MP_SERVER_CAPS == 15u );
 
     // A server that predates capability advertisement accepts without caps.
     REQUIRE( mp_control_from_json( R"({"t":"hello_ack","ok":true,"reason":""})", got ) );
@@ -653,4 +654,431 @@ TEST_CASE( "mp_control_from_json_ignores_an_unknown_describe_member", "[mp]" )
     CHECK( got.describe.y == 3 );
     CHECK( got.describe.w == 4 );
 }
+
+namespace
+{
+
+mp_inventory_action inventory_test_action()
+{
+    mp_inventory_action action;
+    action.action_id = "unload";
+    action.label = "Unload";
+    action.available = false;
+    action.reason = "Unload which source?";
+    mp_inventory_choice choice;
+    choice.name = "ammo";
+    choice.item_options = { 11, 12, -3 };
+    action.required_choices = { choice };
+    return action;
+}
+
+std::string repeat_join( const std::string &value, const int count )
+{
+    std::string out;
+    for( int i = 0; i < count; i++ ) {
+        if( i > 0 ) {
+            out += ',';
+        }
+        out += value;
+    }
+    return out;
+}
+
+std::string snapshot_body( const std::string &areas, const std::string &items,
+                           const std::string &plan )
+{
+    return R"({"t":"inventory_snapshot","v":1,"rev":1,"areas":[)" + areas +
+           R"(],"items":[)" + items + R"(],"plan":[)" + plan + "]}";
+}
+
+const std::string minimal_area =
+    R"({"id":"inventory","label":"Inventory","x":0,"y":0,"z":0,"in_vehicle":false,)"
+    R"("part":-1,"container":0,"weight":0,"volume":0})";
+
+std::string item_with_actions( const std::string &actions )
+{
+    return R"({"uid":1,"parent_uid":0,"area":"inventory","name":"rock","type":"rock",)"
+           R"("category":"","count":1,"weight":0,"volume":0,"length":0,"favorite":false,)"
+           R"("worn":false,"wielded":false,"container":false,"sealed":false,)"
+           R"("actions":[)" + actions + "]}";
+}
+
+std::string action_with_choices( const std::string &choices )
+{
+    return R"({"action_id":"wield","label":"Wield","available":true,"reason":"",)"
+           R"("required_choices":)" + choices + "}";
+}
+
+std::string plan_body( const std::string &steps )
+{
+    return R"({"t":"inventory_plan","rev":1,"steps":[)" + steps + "]}";
+}
+
+const std::string minimal_step =
+    R"({"step_id":1,"action":"transfer","item_uid":1,"source":"inventory",)"
+    R"("destination":"worn","quantity":1,"choices":{},"label":"rock"})";
+
+std::string snapshot_plan_row( const std::string &label, const std::string &reason )
+{
+    return R"({"step_id":1,"action":"transfer","item_uid":1,"source":"inventory",)"
+           R"("destination":"worn","quantity":1,"label":")" + label +
+           R"(","status":"queued","reason":")" + reason + R"("})";
+}
+
+} // namespace
+
+TEST_CASE( "mp_inventory_snapshot_roundtrip", "[mp][inventory]" )
+{
+    mp_control sent;
+    sent.kind = mp_control_kind::inventory_snapshot;
+    mp_inventory_snapshot &snap = sent.inventory_snapshot;
+    snap.rev = 17;
+    snap.x = 97;
+    snap.y = 51;
+    snap.z = 0;
+    snap.moves = 100;
+    snap.carried_weight = 2400;
+    snap.carried_volume = 1500;
+
+    mp_inventory_area area;
+    area.id = "vehicle:v1:3";
+    area.label = "trunk";
+    area.x = 97;
+    area.y = 51;
+    area.z = 0;
+    area.in_vehicle = true;
+    area.part = 3;
+    area.container = 0;
+    area.weight = 2400;
+    area.volume = 1500;
+    snap.areas = { area };
+
+    mp_inventory_item item;
+    item.uid = 42;
+    item.parent_uid = 41;
+    item.area = "inventory";
+    item.name = "rock";
+    item.type = "rock";
+    item.category = "weapons";
+    item.count = 2;
+    item.weight = 1200;
+    item.volume = 250;
+    item.length = 30;
+    item.favorite = true;
+    item.container = true;
+    item.actions = { inventory_test_action() };
+    snap.items = { item };
+
+    mp_inventory_plan_row row;
+    row.step_id = 3;
+    row.action = "unload";
+    row.item_uid = 42;
+    row.source = "inventory";
+    row.destination = "map:97:51:0";
+    row.quantity = 1;
+    row.label = "rock";
+    row.status = "skipped";
+    row.reason = "destination full";
+    snap.plan = { row };
+
+    mp_control got;
+    REQUIRE( mp_control_from_json( mp_control_to_json( sent ), got ) );
+    CHECK( got.kind == mp_control_kind::inventory_snapshot );
+    CHECK( got.inventory_snapshot.rev == 17 );
+    CHECK( got.inventory_snapshot.x == 97 );
+    CHECK( got.inventory_snapshot.moves == 100 );
+    CHECK( got.inventory_snapshot.carried_weight == 2400 );
+    CHECK( got.inventory_snapshot.carried_volume == 1500 );
+
+    REQUIRE( got.inventory_snapshot.areas.size() == 1 );
+    const mp_inventory_area &got_area = got.inventory_snapshot.areas[0];
+    CHECK( got_area.id == "vehicle:v1:3" );
+    CHECK( got_area.label == "trunk" );
+    CHECK( got_area.in_vehicle );
+    CHECK( got_area.part == 3 );
+    CHECK( got_area.weight == 2400 );
+    CHECK( got_area.volume == 1500 );
+
+    REQUIRE( got.inventory_snapshot.items.size() == 1 );
+    const mp_inventory_item &got_item = got.inventory_snapshot.items[0];
+    CHECK( got_item.uid == 42 );
+    CHECK( got_item.parent_uid == 41 );
+    CHECK( got_item.area == "inventory" );
+    CHECK( got_item.name == "rock" );
+    CHECK( got_item.type == "rock" );
+    CHECK( got_item.category == "weapons" );
+    CHECK( got_item.count == 2 );
+    CHECK( got_item.weight == 1200 );
+    CHECK( got_item.volume == 250 );
+    CHECK( got_item.length == 30 );
+    CHECK( got_item.favorite );
+    CHECK( got_item.container );
+    CHECK_FALSE( got_item.sealed );
+
+    REQUIRE( got_item.actions.size() == 1 );
+    const mp_inventory_action &got_action = got_item.actions[0];
+    CHECK( got_action.action_id == "unload" );
+    CHECK( got_action.label == "Unload" );
+    CHECK_FALSE( got_action.available );
+    CHECK( got_action.reason == "Unload which source?" );
+    REQUIRE( got_action.required_choices.size() == 1 );
+    CHECK( got_action.required_choices[0].name == "ammo" );
+    CHECK( got_action.required_choices[0].item_options ==
+           std::vector<int64_t> { 11, 12, -3 } );
+
+    REQUIRE( got.inventory_snapshot.plan.size() == 1 );
+    const mp_inventory_plan_row &got_row = got.inventory_snapshot.plan[0];
+    CHECK( got_row.step_id == 3 );
+    CHECK( got_row.action == "unload" );
+    CHECK( got_row.item_uid == 42 );
+    CHECK( got_row.source == "inventory" );
+    CHECK( got_row.destination == "map:97:51:0" );
+    CHECK( got_row.quantity == 1 );
+    CHECK( got_row.label == "rock" );
+    CHECK( got_row.status == "skipped" );
+    CHECK( got_row.reason == "destination full" );
+}
+
+TEST_CASE( "mp_inventory_plan_roundtrip", "[mp][inventory]" )
+{
+    mp_control sent;
+    sent.kind = mp_control_kind::inventory_plan;
+    sent.inventory_plan.rev = 9;
+
+    mp_inventory_step first;
+    first.step_id = 1;
+    first.action = "unload";
+    first.item_uid = 9007199254740991LL;
+    first.source = "inventory";
+    first.destination = "container:42";
+    first.quantity = 3;
+    first.label = "rock";
+    first.choices.wear_instead_of_wield = true;
+    first.choices.spill_contents = true;
+    first.choices.confirm_favorites = true;
+    first.choices.move_as_much = true;
+    first.choices.thief = true;
+    first.choices.ammo = 1234567890123LL;
+    first.choices.action_id = "read";
+    first.choices.action_params = "ammo:77";
+
+    mp_inventory_step second;
+    second.step_id = 2;
+    second.action = "transfer";
+
+    sent.inventory_plan.steps = { first, second };
+
+    mp_control got;
+    REQUIRE( mp_control_from_json( mp_control_to_json( sent ), got ) );
+    CHECK( got.kind == mp_control_kind::inventory_plan );
+    CHECK( got.inventory_plan.rev == 9 );
+    REQUIRE( got.inventory_plan.steps.size() == 2 );
+
+    const mp_inventory_step &a = got.inventory_plan.steps[0];
+    CHECK( a.step_id == 1 );
+    CHECK( a.action == "unload" );
+    CHECK( a.item_uid == 9007199254740991LL );
+    CHECK( a.source == "inventory" );
+    CHECK( a.destination == "container:42" );
+    CHECK( a.quantity == 3 );
+    CHECK( a.label == "rock" );
+    CHECK( a.choices.wear_instead_of_wield );
+    CHECK( a.choices.spill_contents );
+    CHECK( a.choices.confirm_favorites );
+    CHECK( a.choices.move_as_much );
+    CHECK( a.choices.thief );
+    CHECK( a.choices.ammo == 1234567890123LL );
+    CHECK( a.choices.action_id == "read" );
+    CHECK( a.choices.action_params == "ammo:77" );
+
+    const mp_inventory_step &b = got.inventory_plan.steps[1];
+    CHECK( b.step_id == 2 );
+    CHECK( b.action == "transfer" );
+    CHECK( b.item_uid == 0 );
+    CHECK_FALSE( b.choices.thief );
+}
+
+TEST_CASE( "mp_inventory_control_kinds_round_trip", "[mp][inventory]" )
+{
+    for( const mp_control_kind kind :
+         { mp_control_kind::inventory_open, mp_control_kind::inventory_close,
+           mp_control_kind::inventory_start, mp_control_kind::inventory_cancel } ) {
+        mp_control sent;
+        sent.kind = kind;
+        mp_control got;
+        REQUIRE( mp_control_from_json( mp_control_to_json( sent ), got ) );
+        CHECK( got.kind == kind );
+    }
+
+    mp_control detail;
+    detail.kind = mp_control_kind::inventory_detail;
+    detail.inventory_detail.item_uid = 42;
+    mp_control got_detail;
+    REQUIRE( mp_control_from_json( mp_control_to_json( detail ), got_detail ) );
+    CHECK( got_detail.kind == mp_control_kind::inventory_detail );
+    CHECK( got_detail.inventory_detail.item_uid == 42 );
+
+    mp_control reply;
+    reply.kind = mp_control_kind::inventory_detail_reply;
+    reply.inventory_detail_reply.rev = 7;
+    reply.inventory_detail_reply.item_uid = 42;
+    reply.inventory_detail_reply.name = "rock";
+    reply.inventory_detail_reply.info = "A heavy rock.";
+    reply.inventory_detail_reply.actions = { inventory_test_action() };
+    mp_control got_reply;
+    REQUIRE( mp_control_from_json( mp_control_to_json( reply ), got_reply ) );
+    CHECK( got_reply.inventory_detail_reply.rev == 7 );
+    CHECK( got_reply.inventory_detail_reply.item_uid == 42 );
+    CHECK( got_reply.inventory_detail_reply.name == "rock" );
+    CHECK( got_reply.inventory_detail_reply.info == "A heavy rock." );
+    REQUIRE( got_reply.inventory_detail_reply.actions.size() == 1 );
+    CHECK( got_reply.inventory_detail_reply.actions[0].required_choices[0].name == "ammo" );
+
+    mp_control result;
+    result.kind = mp_control_kind::inventory_result;
+    result.inventory_result.rev = 8;
+    result.inventory_result.step_id = 3;
+    result.inventory_result.status = "skipped";
+    result.inventory_result.reason = "no space";
+    mp_control got_result;
+    REQUIRE( mp_control_from_json( mp_control_to_json( result ), got_result ) );
+    CHECK( got_result.inventory_result.rev == 8 );
+    CHECK( got_result.inventory_result.step_id == 3 );
+    CHECK( got_result.inventory_result.status == "skipped" );
+    CHECK( got_result.inventory_result.reason == "no space" );
+}
+
+TEST_CASE( "mp_inventory_unknown_kind_is_refused", "[mp][inventory]" )
+{
+    mp_control got;
+    CHECK_FALSE( mp_control_from_json( R"({"t":"inventory_nonsense"})", got ) );
+}
+
+TEST_CASE( "mp_inventory_body_versions_are_v1", "[mp][inventory]" )
+{
+    for( const mp_control_kind kind :
+         { mp_control_kind::inventory_snapshot, mp_control_kind::inventory_detail_reply,
+           mp_control_kind::inventory_result } ) {
+        mp_control sent;
+        sent.kind = kind;
+        std::string body = mp_control_to_json( sent );
+        REQUIRE( body.find( "\"v\":1" ) != std::string::npos );
+        const size_t at = body.find( "\"v\":1" );
+        body.replace( at, 5, "\"v\":2" );
+
+        mp_control got;
+        CHECK_FALSE( mp_control_from_json( body, got ) );
+    }
+}
+
+TEST_CASE( "mp_inventory_malformed_plan_is_dropped_whole", "[mp][inventory]" )
+{
+    mp_control got;
+    // No item_uid: a step without its item names nothing.
+    CHECK_FALSE( mp_control_from_json(
+                     R"({"t":"inventory_plan","rev":1,"steps":[{"step_id":1,)"
+                     R"("action":"transfer","source":"inventory","destination":"worn",)"
+                     R"("quantity":1,"choices":{},"label":"rock"}]})",
+                     got ) );
+    // No choices object: explicit answers are part of the step, never implied.
+    CHECK_FALSE( mp_control_from_json(
+                     R"({"t":"inventory_plan","rev":1,"steps":[{"step_id":1,)"
+                     R"("action":"transfer","item_uid":1,"source":"inventory",)"
+                     R"("destination":"worn","quantity":1,"label":"rock"}]})",
+                     got ) );
+    // One bad step fails the whole plan, even with good steps around it.
+    CHECK_FALSE( mp_control_from_json(
+                     plan_body( minimal_step + "," +
+                                R"({"step_id":2,"action":"transfer","source":"worn"})" ),
+                     got ) );
+}
+
+TEST_CASE( "mp_inventory_parser_bounds_drop_the_whole_body", "[mp][inventory]" )
+{
+    mp_control got;
+
+    CHECK( mp_control_from_json( snapshot_body( repeat_join( minimal_area, 64 ), "", "" ),
+                                 got ) );
+    CHECK_FALSE( mp_control_from_json(
+                     snapshot_body( repeat_join( minimal_area, 65 ), "", "" ), got ) );
+
+    const std::string item = item_with_actions( "" );
+    CHECK( mp_control_from_json( snapshot_body( "", repeat_join( item, 4096 ), "" ), got ) );
+    CHECK_FALSE( mp_control_from_json(
+                     snapshot_body( "", repeat_join( item, 4097 ), "" ), got ) );
+
+    const std::string action =
+        R"({"action_id":"wield","label":"Wield","available":true,"reason":"",)"
+        R"("required_choices":[]})";
+    CHECK( mp_control_from_json(
+               snapshot_body( "", item_with_actions( repeat_join( action, 32 ) ), "" ), got ) );
+    CHECK_FALSE( mp_control_from_json(
+                     snapshot_body( "", item_with_actions( repeat_join( action, 33 ) ), "" ),
+                     got ) );
+
+    const std::string choice = R"({"name":"ammo","item_options":[]})";
+    CHECK( mp_control_from_json(
+               snapshot_body( "",
+                              item_with_actions( action_with_choices(
+                                      "[" + repeat_join( choice, 8 ) + "]" ) ),
+                              "" ),
+               got ) );
+    CHECK_FALSE( mp_control_from_json(
+                     snapshot_body( "",
+                                    item_with_actions( action_with_choices(
+                                            "[" + repeat_join( choice, 9 ) + "]" ) ),
+                                    "" ),
+                     got ) );
+
+    CHECK( mp_control_from_json(
+               snapshot_body( "",
+                              item_with_actions( action_with_choices(
+                                      R"([{"name":"ammo","item_options":[)" +
+                                      repeat_join( "7", 64 ) + "]}]" ) ),
+                              "" ),
+               got ) );
+    CHECK_FALSE( mp_control_from_json(
+                     snapshot_body( "",
+                                    item_with_actions( action_with_choices(
+                                            R"([{"name":"ammo","item_options":[)" +
+                                            repeat_join( "7", 65 ) + "]}]" ) ),
+                                    "" ),
+                     got ) );
+
+    CHECK_FALSE( mp_control_from_json(
+                     snapshot_body( "", "",
+                                    snapshot_plan_row( std::string( 129, 'l' ), "" ) ),
+                     got ) );
+    CHECK_FALSE( mp_control_from_json(
+                     snapshot_body( "", "",
+                                    snapshot_plan_row( "rock", std::string( 257, 'r' ) ) ),
+                     got ) );
+
+    CHECK( mp_control_from_json( plan_body( repeat_join( minimal_step, 64 ) ), got ) );
+    CHECK_FALSE( mp_control_from_json( plan_body( repeat_join( minimal_step, 65 ) ), got ) );
+
+    const std::string detail_prefix =
+        R"({"t":"inventory_detail_reply","v":1,"rev":1,"item_uid":1,"name":"rock",)"
+        R"("info":")";
+    CHECK( mp_control_from_json( detail_prefix + std::string( 4096, 'i' ) +
+                                 R"(","actions":[]})", got ) );
+    CHECK_FALSE( mp_control_from_json( detail_prefix + std::string( 4097, 'i' ) +
+                                       R"(","actions":[]})", got ) );
+}
+
+TEST_CASE( "mp_inventory_caps_advertised", "[mp][inventory]" )
+{
+    CHECK( MP_CAP_INVENTORY == 8u );
+    CHECK( ( MP_SERVER_CAPS & MP_CAP_INVENTORY ) != 0u );
+
+    mp_control ack;
+    ack.kind = mp_control_kind::hello_ack;
+    ack.hello_ack.accepted = true;
+    ack.hello_ack.caps = MP_SERVER_CAPS;
+
+    mp_control got;
+    REQUIRE( mp_control_from_json( mp_control_to_json( ack ), got ) );
+    CHECK( ( got.hello_ack.caps & MP_CAP_INVENTORY ) != 0u );
+}
+
 #endif // MULTIPLAYER

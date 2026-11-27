@@ -2,6 +2,7 @@
 #ifndef CATA_SRC_MP_MP_PROTOCOL_H
 #define CATA_SRC_MP_MP_PROTOCOL_H
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -19,9 +20,13 @@ constexpr int MP_PROTOCOL_VERSION = 6;
 constexpr uint32_t MP_CAP_SCENE = 1u;
 constexpr uint32_t MP_CAP_LOG = 2u;
 constexpr uint32_t MP_CAP_DESCRIBE = 4u;
+// The native AIM inventory: structured snapshot, item detail, and a multi-round
+// item plan. A client without it keeps the text `/` AIM.
+constexpr uint32_t MP_CAP_INVENTORY = 8u;
 // Everything this server can serve. Advertised in every hello_ack, accepted
 // or refused, so a client never waits for a stream that will not come.
-constexpr uint32_t MP_SERVER_CAPS = MP_CAP_SCENE | MP_CAP_LOG | MP_CAP_DESCRIBE;
+constexpr uint32_t MP_SERVER_CAPS =
+    MP_CAP_SCENE | MP_CAP_LOG | MP_CAP_DESCRIBE | MP_CAP_INVENTORY;
 
 // Every framed payload starts with one kind byte. Control traffic is JSON, so
 // it can be read in a log by eye; screen traffic is the compact binary of
@@ -54,6 +59,17 @@ enum class mp_control_kind {
     plan_pass,
     party,
     phase,
+    // Native AIM (capability MP_CAP_INVENTORY). Open/close/detail are
+    // seat-local; plan/start/cancel are round controls the world owns.
+    inventory_open,
+    inventory_close,
+    inventory_detail,
+    inventory_plan,
+    inventory_start,
+    inventory_cancel,
+    inventory_snapshot,
+    inventory_detail_reply,
+    inventory_result,
 };
 
 struct mp_hello {
@@ -246,6 +262,175 @@ struct mp_party_msg {
     std::vector<mp_party_seat> seats;
 };
 
+// --- Native inventory wire types -----------------------------------------
+//
+// These are value-only and independent of aim_action.h/aim_snapshot.h: the
+// resolver converts the snapshot and action schema field by field, so the
+// protocol never learns about item_location or the UI. Item ids are JSON
+// integers; a vehicle area id is an opaque string.
+//
+// Every server body (snapshot, detail reply, result) carries this version. A
+// client that does not know it rejects the whole body, as it does for a scene
+// body version.
+constexpr int MP_INVENTORY_BODY_VERSION = 1;
+
+// Both parsers -- this server's and the client's -- enforce these; a body
+// over any limit is dropped whole, matching the log snapshot's trust
+// boundary. A large inventory is not truncated into a partly valid model.
+constexpr size_t MP_INVENTORY_MAX_AREAS = 64;
+constexpr size_t MP_INVENTORY_MAX_ITEMS = 4096;
+constexpr size_t MP_INVENTORY_MAX_ACTIONS = 32;
+constexpr size_t MP_INVENTORY_MAX_CHOICES = 8;
+constexpr size_t MP_INVENTORY_MAX_OPTIONS = 64;
+constexpr size_t MP_INVENTORY_MAX_STEPS = 64;
+// Area ids, names, labels, action ids, type ids and statuses.
+constexpr size_t MP_INVENTORY_MAX_TEXT = 128;
+// Skip and unavailability reasons.
+constexpr size_t MP_INVENTORY_MAX_REASON = 256;
+// The detail reply's item description text.
+constexpr size_t MP_INVENTORY_MAX_INFO = 4096;
+
+// One required choice for an item action: `name` names the step-choices field
+// the client must send, `item_options` the item UIDs accepted for an
+// item-selection choice (empty for a boolean).
+struct mp_inventory_choice {
+    std::string name;
+    std::vector<int64_t> item_options;
+};
+
+// One action the server will accept for an item. Mirrors aim_action_entry, so
+// the resolver is a field copy.
+struct mp_inventory_action {
+    std::string action_id;
+    std::string label;
+    bool available = false;
+    std::string reason;
+    std::vector<mp_inventory_choice> required_choices;
+};
+
+// One selectable source or destination. `id` is the opaque stable wire id
+// ("inventory", "worn", "wielded", "map:<x>:<y>:<z>",
+// "vehicle:<token>:<part>", "container:<uid>"). The token is never parsed as
+// an engine vehicle id.
+struct mp_inventory_area {
+    std::string id;
+    std::string label;
+    int x = 0;
+    int y = 0;
+    int z = 0;
+    bool in_vehicle = false;
+    int part = -1;
+    // Container item UID for "container:<uid>" areas, 0 otherwise.
+    int64_t container = 0;
+    int64_t weight = 0; // grams
+    int64_t volume = 0; // ml
+};
+
+// One flat item row. Containers precede their contents; the client rebuilds
+// depth from `parent_uid` (0 for a top-level row).
+struct mp_inventory_item {
+    int64_t uid = 0;
+    int64_t parent_uid = 0;
+    std::string area;
+    std::string name;
+    std::string type;
+    std::string category;
+    int count = 0;
+    int64_t weight = 0; // grams
+    int64_t volume = 0; // ml
+    int64_t length = 0; // mm
+    bool favorite = false;
+    bool worn = false;
+    bool wielded = false;
+    bool container = false;
+    bool sealed = false;
+    std::vector<mp_inventory_action> actions;
+};
+
+// One plan step as the snapshot reports it. Mirrors aim_plan_row.
+struct mp_inventory_plan_row {
+    uint32_t step_id = 0;
+    std::string action;
+    int64_t item_uid = 0;
+    std::string source;
+    std::string destination;
+    int quantity = 0;
+    std::string label;
+    std::string status; // queued, active, done or skipped
+    std::string reason;
+};
+
+// Server to client: the whole reachable inventory for one seat.
+struct mp_inventory_snapshot {
+    uint32_t rev = 0;
+    int x = 0;
+    int y = 0;
+    int z = 0;
+    // The seat's available moves, for the footer.
+    int moves = 0;
+    int64_t carried_weight = 0; // grams
+    int64_t carried_volume = 0; // ml
+    std::vector<mp_inventory_area> areas;
+    std::vector<mp_inventory_item> items;
+    std::vector<mp_inventory_plan_row> plan;
+};
+
+// The explicit answers a plan step carries. Every boolean defaults false; the
+// resolver never answers a prompt the step did not answer.
+struct mp_inventory_choices {
+    bool wear_instead_of_wield = false;
+    bool spill_contents = false;
+    bool confirm_favorites = false;
+    bool move_as_much = false;
+    bool thief = false;
+    // Source item UID for an unload, never an ammo type.
+    int64_t ammo = 0;
+    std::string action_id;
+    std::string action_params;
+};
+
+// One step of a client-submitted plan.
+struct mp_inventory_step {
+    uint32_t step_id = 0;
+    std::string action;
+    int64_t item_uid = 0;
+    std::string source;
+    std::string destination;
+    int quantity = 0;
+    mp_inventory_choices choices;
+    std::string label;
+};
+
+// Client to server: replace the seat's queued step list while it is idle.
+struct mp_inventory_plan {
+    uint32_t rev = 0;
+    std::vector<mp_inventory_step> steps;
+};
+
+// Client to server: ask for one item's detail text and action list. The seat
+// records only the newest request; the world builds the reply under the baton.
+struct mp_inventory_detail_request {
+    int64_t item_uid = 0;
+};
+
+// Server to client: one item's detail text and action schema.
+struct mp_inventory_detail {
+    uint32_t rev = 0;
+    int64_t item_uid = 0;
+    std::string name;
+    std::string info;
+    std::vector<mp_inventory_action> actions;
+};
+
+// Server to client: one step's outcome. `reason` is the server's skip text; a
+// client shows it and never synthesizes the log line.
+struct mp_inventory_result {
+    uint32_t rev = 0;
+    uint32_t step_id = 0;
+    std::string status;
+    std::string reason;
+};
+
 // One control message. Only the member matching `kind` is meaningful; this is
 // a plain struct rather than a variant so that adding a message type later is
 // a local edit.
@@ -265,6 +450,14 @@ struct mp_control {
     mp_party_msg party;
     // The round phase, meaningful for the `phase` message.
     uint8_t phase = 0;
+    // Native inventory. `inventory_open` and `inventory_close` carry no body;
+    // `inventory_start` and `inventory_cancel` carry no body either, because
+    // they act on the plan the seat already holds.
+    mp_inventory_detail_request inventory_detail;
+    mp_inventory_plan inventory_plan;
+    mp_inventory_snapshot inventory_snapshot;
+    mp_inventory_detail inventory_detail_reply;
+    mp_inventory_result inventory_result;
 };
 
 std::string mp_control_to_json( const mp_control &msg );

@@ -64,6 +64,13 @@ struct mp_session {
     // queue, so a fast pointer cannot grow the session. Cleared whenever this
     // seat leaves the UI.
     std::optional<mp_describe_request> describe_pending;
+    // The native inventory screen: set by the seat's own dispatch of
+    // inventory_open/close. The snapshot and detail reply are built world-side
+    // under the baton, so this holds request state only, never a world model.
+    bool inventory_open = false;
+    // The newest inventory_detail request, or nothing. Latest wins like
+    // describe; cleared when the screen closes.
+    std::optional<int64_t> inventory_detail_pending;
     // When the last describe answer was built, for the server-side interval.
     // The epoch default makes the first request due at once.
     std::chrono::steady_clock::time_point describe_last{};

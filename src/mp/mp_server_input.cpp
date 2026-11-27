@@ -141,6 +141,27 @@ void dispatch( const mp_control &msg, mp_session *const s, player_context *const
                 }
             }
             break;
+        case mp_control_kind::inventory_open:
+        case mp_control_kind::inventory_close:
+        case mp_control_kind::inventory_detail:
+            // Seat-local screen state only. This can run in the seat's own
+            // input wait while another seat owns the world, so it must never
+            // read game state: the snapshot and the detail reply are built
+            // world-side under the baton (Task 6).
+            {
+                std::lock_guard<std::mutex> lock( s->inbox_mutex );
+                if( msg.kind == mp_control_kind::inventory_open ) {
+                    s->inventory_open = true;
+                } else if( msg.kind == mp_control_kind::inventory_close ) {
+                    s->inventory_open = false;
+                    s->inventory_detail_pending.reset();
+                } else if( s->inventory_open ) {
+                    // Latest wins, like describe: only the item on screen is
+                    // worth answering, and a fast click cannot grow the seat.
+                    s->inventory_detail_pending = msg.inventory_detail.item_uid;
+                }
+            }
+            break;
         case mp_control_kind::bye:
             // Closing this client's transport is what makes its own recv
             // return; the other clients' waits are untouched.
@@ -210,8 +231,9 @@ void signal_events()
     g_events_cv.notify_all();
 }
 
-// The four kinds the round loop owns. Everything else on the control queue is
-// input plumbing: describe, resize, bye, and the handshake messages.
+// The control kinds the round loop owns. Everything else on the control queue
+// is input plumbing: describe, resize, bye, the inventory screen's local
+// open/close/detail, and the handshake messages.
 bool is_round_control( const mp_control_kind kind )
 {
     switch( kind ) {
@@ -219,6 +241,9 @@ bool is_round_control( const mp_control_kind kind )
         case mp_control_kind::plan_cancel:
         case mp_control_kind::plan_ready:
         case mp_control_kind::plan_pass:
+        case mp_control_kind::inventory_plan:
+        case mp_control_kind::inventory_start:
+        case mp_control_kind::inventory_cancel:
             return true;
         default:
             return false;
