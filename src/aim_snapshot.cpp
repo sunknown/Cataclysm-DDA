@@ -235,14 +235,18 @@ class snapshot_builder
             row.sealed = it.any_pockets_sealed();
             row.actions = aim_available_actions( seat_, loc );
 
-            // Top-level item volume already includes its contents; counting
-            // nested rows too would double-count the area totals.
+            // Totals are credited once: a top-level item includes its charges
+            // and contents, and a nested row goes to its direct parent container.
             if( parent_uid == 0 ) {
                 if( const auto top = area_index_.find( area_id ); top != area_index_.end() ) {
                     aim_area_row &area = snap_.areas[top->second];
-                    area.volume += row.volume * row.count;
-                    area.weight += row.weight * row.count;
+                    area.volume += row.volume;
+                    area.weight += row.weight;
                 }
+            } else if( const auto container = container_areas_.find( parent_uid );
+                       container != container_areas_.end() ) {
+                container->second.volume += row.volume;
+                container->second.weight += row.weight;
             }
             remember_container_area( it, area_id );
             snap_.items.push_back( std::move( row ) );

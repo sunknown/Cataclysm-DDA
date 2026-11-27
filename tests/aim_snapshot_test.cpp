@@ -207,6 +207,59 @@ TEST_CASE( "aim_snapshot_nests_containers", "[aim][snapshot]" )
     CHECK( snapshot_uid_count( snap, rock_uid ) == 1 );
 }
 
+TEST_CASE( "aim_snapshot_area_totals_count_charges_once", "[aim][snapshot]" )
+{
+    avatar &u = snapshot_setup();
+    item &stack = u.inv->add_item( item( itype_9mm, calendar::turn, 200 ) );
+    REQUIRE( stack.count_by_charges() );
+    REQUIRE( stack.charges == 200 );
+    const units::mass expected_weight = stack.weight();
+    const units::volume expected_volume = stack.volume();
+
+    const aim_snapshot snap = aim_build_snapshot( u, 5u );
+
+    const aim_area_row *inventory = snapshot_area( snap, "inventory" );
+    REQUIRE( inventory != nullptr );
+    // item::weight()/volume() already include the 200 charges.
+    CHECK( inventory->weight == expected_weight );
+    CHECK( inventory->volume == expected_volume );
+}
+
+TEST_CASE( "aim_snapshot_container_area_totals", "[aim][snapshot]" )
+{
+    avatar &u = snapshot_setup();
+    item backpack( itype_test_backpack );
+    REQUIRE( backpack.put_in( item( itype_test_rock ), pocket_type::CONTAINER ).success() );
+    REQUIRE( u.wear_item( backpack, false ) );
+
+    std::vector<item *> worn_items;
+    u.worn.inv_dump( worn_items );
+    REQUIRE( worn_items.size() == 1 );
+    item *worn_backpack = worn_items.front();
+    item *rock = worn_backpack->get_contents().all_items_top().front();
+    REQUIRE( rock != nullptr );
+    const int64_t backpack_uid = worn_backpack->uid().get_value();
+    const units::mass backpack_weight = worn_backpack->weight();
+    const units::volume backpack_volume = worn_backpack->volume();
+    const units::mass rock_weight = rock->weight();
+    const units::volume rock_volume = rock->volume();
+
+    const aim_snapshot snap = aim_build_snapshot( u, 6u );
+
+    const aim_area_row *container =
+        snapshot_area( snap, "container:" + std::to_string( backpack_uid ) );
+    REQUIRE( container != nullptr );
+    CHECK( container->weight == rock_weight );
+    CHECK( container->volume == rock_volume );
+
+    // The top-level container row already includes its contents; the worn area
+    // counts it exactly once.
+    const aim_area_row *worn = snapshot_area( snap, "worn" );
+    REQUIRE( worn != nullptr );
+    CHECK( worn->weight == backpack_weight );
+    CHECK( worn->volume == backpack_volume );
+}
+
 TEST_CASE( "aim_snapshot_vehicle_parts_are_distinct", "[aim][snapshot]" )
 {
     avatar &u = snapshot_setup();

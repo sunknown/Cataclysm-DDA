@@ -28,6 +28,8 @@ struct aim_area_row {
     int vehicle_part = -1;
     // Set for "container:<uid>" areas, otherwise 0.
     int64_t container_uid = 0;
+    // Area totals. Item weight/volume already include charges and contents, so
+    // these are summed once per top-level item or per direct container child.
     units::volume volume = 0_ml;
     units::mass weight = 0_gram;
 };
