@@ -436,6 +436,13 @@ class input_context
          */
         std::string get_action_name( const std::string &action_id ) const;
 
+        // The sector labels of the context that last handled input, as the
+        // pad's two rings: index side*8 + sector, 0 = north, clockwise. A copy
+        // refreshed on every handle_input, so the MP server never holds a
+        // pointer into a context that is about to die.
+        static const std::vector<std::string> &last_wheel_labels();
+        static bool has_wheel_labels();
+
         /* For the future, something like this might be nice:
          * const std::string register_action(const std::string& action_descriptor, x, y, width, height);
          * (x, y, width, height) would describe an area on the visible window that, if clicked, triggers the action.

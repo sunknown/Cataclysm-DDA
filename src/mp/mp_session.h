@@ -34,6 +34,13 @@ struct mp_session {
     int cursor_y = 0;
     bool cursor_visible = false;
     bool cursor_changed = false;
+    // The ui context last sent to this client: -1 means never sent, so the
+    // first flush always tells the client where it is. The wheel labels are
+    // compared by hash because they are long and change rarely.
+    int8_t ui_menu_sent = -1;
+    int8_t ui_text_sent = -1;
+    bool wheel_sent_once = false;
+    uint64_t wheel_hash = 0;
     // A resize this client asked for that the curses backend has not applied.
     std::optional<mp_resize> pending_resize;
     // The name from the hello: who this client is in the log and on the

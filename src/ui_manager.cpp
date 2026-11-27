@@ -632,3 +632,28 @@ void reset()
     }
 }
 } // namespace ui_manager
+
+namespace ui_manager
+{
+namespace
+{
+// Prompts nest (an amount prompt inside a menu), so this counts rather than
+// flags; the UI runs on one thread and the depth never leaves it.
+int text_entry_depth = 0;
+} // namespace
+
+bool ui_text_entry_active()
+{
+    return text_entry_depth > 0;
+}
+
+ui_text_entry_guard::ui_text_entry_guard()
+{
+    ++text_entry_depth;
+}
+
+ui_text_entry_guard::~ui_text_entry_guard()
+{
+    --text_entry_depth;
+}
+} // namespace ui_manager

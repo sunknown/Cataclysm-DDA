@@ -625,3 +625,38 @@ TEST_CASE( "mp_control_from_json_ignores_an_unknown_describe_member", "[mp]" )
     CHECK( got.describe.w == 4 );
 }
 #endif // MULTIPLAYER
+
+TEST_CASE( "mp protocol ui control round trips", "[mp][protocol]" )
+{
+    mp_control msg;
+    msg.kind = mp_control_kind::ui;
+    msg.ui.menu = true;
+    msg.ui.text = false;
+    const std::string json = mp_control_to_json( msg );
+    REQUIRE( json.find( "\"t\":\"ui\"" ) != std::string::npos );
+    REQUIRE( json.find( "\"menu\":true" ) != std::string::npos );
+    REQUIRE( json.find( "\"text\":false" ) != std::string::npos );
+
+    mp_control back;
+    REQUIRE( mp_control_from_json( json, back ) );
+    CHECK( back.kind == mp_control_kind::ui );
+    CHECK( back.ui.menu );
+    CHECK_FALSE( back.ui.text );
+}
+
+TEST_CASE( "mp protocol wheel control round trips", "[mp][protocol]" )
+{
+    mp_control msg;
+    msg.kind = mp_control_kind::wheel;
+    msg.wheel.l[0] = "Craft";
+    msg.wheel.l[7] = "None";
+    msg.wheel.r[3] = "Inventory";
+    const std::string json = mp_control_to_json( msg );
+    mp_control back;
+    REQUIRE( mp_control_from_json( json, back ) );
+    CHECK( back.kind == mp_control_kind::wheel );
+    CHECK( back.wheel.l[0] == "Craft" );
+    CHECK( back.wheel.l[7] == "None" );
+    CHECK( back.wheel.r[3] == "Inventory" );
+    CHECK( back.wheel.l.size() == 8 );
+}

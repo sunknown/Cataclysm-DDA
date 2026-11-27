@@ -82,6 +82,10 @@ const char *kind_to_string( const mp_control_kind kind )
             return "party";
         case mp_control_kind::phase:
             return "phase";
+        case mp_control_kind::ui:
+            return "ui";
+        case mp_control_kind::wheel:
+            return "wheel";
     }
     return "bye";
 }
@@ -116,6 +120,10 @@ bool string_to_kind( const std::string &text, mp_control_kind &out )
         out = mp_control_kind::plan_pass;
     } else if( text == "party" ) {
         out = mp_control_kind::party;
+    } else if( text == "ui" ) {
+        out = mp_control_kind::ui;
+    } else if( text == "wheel" ) {
+        out = mp_control_kind::wheel;
     } else if( text == "phase" ) {
         out = mp_control_kind::phase;
     } else {
@@ -390,6 +398,14 @@ std::string mp_control_to_json( const mp_control &msg )
         case mp_control_kind::phase:
             jo.member( "phase", static_cast<int>( msg.phase ) );
             break;
+        case mp_control_kind::ui:
+            jo.member( "menu", msg.ui.menu );
+            jo.member( "text", msg.ui.text );
+            break;
+        case mp_control_kind::wheel:
+            write_lines( jo, "l", msg.wheel.l );
+            write_lines( jo, "r", msg.wheel.r );
+            break;
     }
     jo.end_object();
     return stream.str();
@@ -587,6 +603,23 @@ bool mp_control_from_json( const std::string &text, mp_control &out )
                 }
                 break;
             }
+            case mp_control_kind::ui:
+                if( !obj.has_member( "menu" ) || !obj.has_member( "text" ) ) {
+                    return false;
+                }
+                msg.ui.menu = obj.get_bool( "menu" );
+                msg.ui.text = obj.get_bool( "text" );
+                break;
+            case mp_control_kind::wheel:
+                if( !obj.has_member( "l" ) || !obj.has_member( "r" ) ) {
+                    return false;
+                }
+                msg.wheel.l = obj.get_string_array( "l" );
+                msg.wheel.r = obj.get_string_array( "r" );
+                if( msg.wheel.l.size() != 8 || msg.wheel.r.size() != 8 ) {
+                    return false;
+                }
+                break;
             case mp_control_kind::phase:
                 msg.phase = static_cast<uint8_t>(
                                 std::clamp( obj.get_int( "phase" ), 0, 255 ) );

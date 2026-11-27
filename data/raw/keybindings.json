@@ -51,13 +51,13 @@
     "type": "keybinding",
     "id": "UILIST.FILTER",
     "name": "Filter",
-    "bindings": [ { "input_method": "keyboard_any", "key": "/" }, { "input_method": "keyboard_code", "key": "KEYPAD_DIVIDE" } ]
+    "bindings": [ { "input_method": "keyboard_any", "key": "/" }, { "input_method": "keyboard_code", "key": "KEYPAD_DIVIDE" }, { "input_method": "gamepad", "key": "ALT_RIGHT" } ]
   },
   {
     "type": "keybinding",
     "id": "UILIST.QUIT",
     "name": "Cancel menu",
-    "bindings": [ { "input_method": "keyboard_any", "key": "ESC" } ]
+    "bindings": [ { "input_method": "keyboard_any", "key": "ESC" }, { "input_method": "gamepad", "key": "ALT_RS" } ]
   },
   {
     "type": "keybinding",
@@ -736,7 +736,7 @@
     "type": "keybinding",
     "id": "HELP_KEYBINDINGS",
     "name": "Display keybindings menu",
-    "bindings": [ { "input_method": "keyboard_char", "key": "?" }, { "input_method": "keyboard_code", "key": "/", "mod": [ "shift" ] } ]
+    "bindings": [ { "input_method": "keyboard_char", "key": "?" }, { "input_method": "keyboard_code", "key": "/", "mod": [ "shift" ] }, { "input_method": "gamepad", "key": "ALT_LS" } ]
   },
   {
     "type": "keybinding",
@@ -1045,7 +1045,7 @@
     "type": "keybinding",
     "id": "CONFIRM_MULTIPLE",
     "name": "Confirm and continue",
-    "bindings": [ { "input_method": "keyboard_any", "key": "SPACE" } ]
+    "bindings": [ { "input_method": "keyboard_any", "key": "SPACE" }, { "input_method": "gamepad", "key": "ALT_RT" } ]
   },
   {
     "type": "keybinding",
@@ -1709,7 +1709,7 @@
       { "input_method": "keyboard_char", "key": "*" },
       { "input_method": "keyboard_code", "key": "KEYPAD_MULTIPLY" },
       { "input_method": "keyboard_code", "key": "8", "mod": [ "shift" ] },
-      { "input_method": "gamepad", "key": "L_RADIAL_S" }
+      { "input_method": "gamepad", "key": "L_RADIAL_W" }
     ]
   },
   {
@@ -1818,37 +1818,37 @@
     "type": "keybinding",
     "id": "CHANGE_GENDER",
     "name": "Change gender",
-    "bindings": [ { "input_method": "keyboard_char", "key": "@" }, { "input_method": "keyboard_code", "key": "2", "mod": [ "shift" ] } ]
+    "bindings": [ { "input_method": "keyboard_char", "key": "@" }, { "input_method": "keyboard_code", "key": "2", "mod": [ "shift" ] }, { "input_method": "gamepad", "key": "ALT_B" } ]
   },
   {
     "type": "keybinding",
     "id": "CHANGE_OUTFIT",
     "name": "Change outfit",
-    "bindings": [ { "input_method": "keyboard_char", "key": "$" }, { "input_method": "keyboard_code", "key": "4", "mod": [ "shift" ] } ]
+    "bindings": [ { "input_method": "keyboard_char", "key": "$" }, { "input_method": "keyboard_code", "key": "4", "mod": [ "shift" ] }, { "input_method": "gamepad", "key": "ALT_RB" } ]
   },
   {
     "type": "keybinding",
     "id": "CHANGE_NAME",
     "name": "Change name",
-    "bindings": [ { "input_method": "keyboard_char", "key": "n" } ]
+    "bindings": [ { "input_method": "keyboard_char", "key": "n" }, { "input_method": "gamepad", "key": "ALT_A" } ]
   },
   {
     "type": "keybinding",
     "id": "CHANGE_AGE",
     "name": "Change age",
-    "bindings": [ { "input_method": "keyboard_char", "key": "a" } ]
+    "bindings": [ { "input_method": "keyboard_char", "key": "a" }, { "input_method": "gamepad", "key": "ALT_X" } ]
   },
   {
     "type": "keybinding",
     "id": "CHANGE_BLOOD_TYPE",
     "name": "Change blood type",
-    "bindings": [ { "input_method": "keyboard_char", "key": "b" } ]
+    "bindings": [ { "input_method": "keyboard_char", "key": "b" }, { "input_method": "gamepad", "key": "ALT_LB" } ]
   },
   {
     "type": "keybinding",
     "id": "CHANGE_HEIGHT",
     "name": "Change height",
-    "bindings": [ { "input_method": "keyboard_char", "key": "e" } ]
+    "bindings": [ { "input_method": "keyboard_char", "key": "e" }, { "input_method": "gamepad", "key": "ALT_Y" } ]
   },
   {
     "type": "keybinding",
@@ -1909,7 +1909,7 @@
     "type": "keybinding",
     "id": "RANDOMIZE_CHAR_NAME",
     "name": "Pick random character name",
-    "bindings": [ { "input_method": "keyboard_any", "key": "N" }, { "input_method": "keyboard_code", "key": "n", "mod": [ "shift" ] } ]
+    "bindings": [ { "input_method": "keyboard_any", "key": "N" }, { "input_method": "keyboard_code", "key": "n", "mod": [ "shift" ] }, { "input_method": "gamepad", "key": "ALT_LEFT" } ]
   },
   {
     "type": "keybinding",
@@ -4347,7 +4347,7 @@
       { "input_method": "keyboard_any", "key": "s" },
       { "input_method": "keyboard_char", "key": "S" },
       { "input_method": "keyboard_code", "key": "s", "mod": [ "shift" ] },
-      { "input_method": "gamepad", "key": "L_RADIAL_N" }
+      { "input_method": "gamepad", "key": "L_RADIAL_W" }
     ]
   },
   {

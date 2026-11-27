@@ -54,6 +54,12 @@ enum class mp_control_kind {
     plan_pass,
     party,
     phase,
+    // The seat's input context: a menu is on top, or a text prompt owns the
+    // keyboard. Purely advisory to the client; input never depends on it.
+    ui,
+    // The sixteen sector labels of the seat's active input context, for the
+    // pad's two rings. Display only; the action never depends on it.
+    wheel,
 };
 
 struct mp_hello {
@@ -239,6 +245,16 @@ struct mp_party_msg {
     std::vector<mp_party_seat> seats;
 };
 
+struct mp_control_ui {
+    bool menu = false;
+    bool text = false;
+};
+
+struct mp_control_wheel {
+    std::vector<std::string> l;
+    std::vector<std::string> r;
+};
+
 // One control message. Only the member matching `kind` is meaningful; this is
 // a plain struct rather than a variant so that adding a message type later is
 // a local edit.
@@ -258,6 +274,8 @@ struct mp_control {
     mp_party_msg party;
     // The round phase, meaningful for the `phase` message.
     uint8_t phase = 0;
+    mp_control_ui ui;
+    mp_control_wheel wheel;
 };
 
 std::string mp_control_to_json( const mp_control &msg );
