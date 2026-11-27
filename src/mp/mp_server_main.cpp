@@ -37,6 +37,7 @@
 #include "worldfactory.h"
 #include "mp/mp_context.h"
 #include "mp/mp_character_card.h"
+#include "mp/mp_frame.h"
 #include "mp/mp_join_menu.h"
 #include "mp/mp_item_plan.h"
 #include "mp/mp_log.h"
@@ -673,6 +674,30 @@ void mp_item_plan_flush( const size_t slot )
     }
     Character &who = g->player_at( slot );
 
+    // The detail reply is independent of the snapshot's size: a huge inventory
+    // must not deny the selected item's answer. It is also the only thing that
+    // consumes the pending request, so a vanished item is answered and cleared
+    // rather than dropped silently.
+    if( detail ) {
+        mp_inventory_detail reply = inventory_detail_of( who, *detail,
+                                    session->inventory_rev );
+        {
+            std::lock_guard<std::mutex> lock( session->inbox_mutex );
+            if( !session->inventory_open ||
+                session->inventory_detail_pending != detail ) {
+                return;
+            }
+            session->inventory_detail_pending.reset();
+        }
+        if( reply.name.empty() ) {
+            reply.info = _( "That item is no longer there." );
+        }
+        mp_control detail_msg;
+        detail_msg.kind = mp_control_kind::inventory_detail_reply;
+        detail_msg.inventory_detail_reply = std::move( reply );
+        send_control( *session, detail_msg );
+    }
+
     // The rev is only a sequence: the hash is computed over the body without
     // it, so a round that changed nothing sends nothing.
     mp_inventory_snapshot snap = inventory_snapshot_of( who, session->inventory_rev + 1 );
@@ -687,36 +712,21 @@ void mp_item_plan_flush( const size_t slot )
     msg.inventory_snapshot = std::move( snap );
     const std::string body = mp_control_to_json( msg );
     const uint64_t hash = inventory_body_hash( body );
-    if( !session->inventory_sent_once || hash != session->inventory_hash ) {
-        session->inventory_rev = msg.inventory_snapshot.rev;
-        session->inventory_hash = hash;
-        session->inventory_sent_once = true;
-        session->transport->send( mp_wrap( mp_msg_kind::control,
-                                           std::vector<uint8_t>( body.begin(), body.end() ) ) );
+    if( session->inventory_sent_once && hash == session->inventory_hash ) {
+        // Nothing changed since the last body, so nothing goes out and the
+        // revision stays put.
+        return;
     }
-
-    if( detail ) {
-        // Built after the snapshot so the reply carries the revision the client
-        // has, and only while the seat is still looking at the screen.
-        mp_inventory_detail reply = inventory_detail_of( who, *detail,
-                                    session->inventory_rev );
-        {
-            std::lock_guard<std::mutex> lock( session->inbox_mutex );
-            if( session->inventory_open &&
-                session->inventory_detail_pending == detail ) {
-                session->inventory_detail_pending.reset();
-            } else {
-                return;
-            }
-        }
-        if( reply.name.empty() ) {
-            return;
-        }
-        mp_control detail_msg;
-        detail_msg.kind = mp_control_kind::inventory_detail_reply;
-        detail_msg.inventory_detail_reply = std::move( reply );
-        send_control( *session, detail_msg );
+    // Remember the body even when it cannot be framed: the same over-size
+    // snapshot must not be retried on every poll, and the previous one stands.
+    session->inventory_hash = hash;
+    session->inventory_sent_once = true;
+    if( body.size() > MP_MAX_FRAME_BYTES ) {
+        return;
     }
+    session->inventory_rev = msg.inventory_snapshot.rev;
+    session->transport->send( mp_wrap( mp_msg_kind::control,
+                                       std::vector<uint8_t>( body.begin(), body.end() ) ) );
 }
 
 void mp_server_flush_inventory_all()

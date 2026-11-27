@@ -425,12 +425,30 @@ class snapshot_builder
 
 vehicle *aim_vehicle_from_token( const uint64_t token )
 {
-    for( const auto &entry : aim_vehicle_token_map() ) {
-        if( entry.second == token ) {
-            return const_cast<vehicle *>( entry.first );
+    // A raw pointer in the table goes stale the moment map::destroy_vehicle()
+    // deletes the vehicle, and the same address can be reused. Prove liveness
+    // against the map's live wrappers, never by dereferencing the stored
+    // pointer, and prune everything that is no longer on the map so a reused
+    // address cannot inherit an old token.
+    std::set<const vehicle *> live;
+    for( const wrapped_vehicle &wv : get_map().get_vehicles() ) {
+        if( wv.v != nullptr ) {
+            live.insert( wv.v );
         }
     }
-    return nullptr;
+    vehicle *found = nullptr;
+    std::unordered_map<const vehicle *, uint64_t> &tokens = aim_vehicle_token_map();
+    for( auto it = tokens.begin(); it != tokens.end(); ) {
+        if( live.count( it->first ) == 0 ) {
+            it = tokens.erase( it );
+            continue;
+        }
+        if( it->second == token ) {
+            found = const_cast<vehicle *>( it->first );
+        }
+        ++it;
+    }
+    return found;
 }
 
 void aim_reset_vehicle_tokens()

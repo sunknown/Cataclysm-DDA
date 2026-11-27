@@ -2,10 +2,12 @@
 
 #if defined( MULTIPLAYER )
 
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "aim_action.h"
+#include "aim_snapshot.h"
 #include "avatar.h"
 #include "bodypart.h"
 #include "calendar.h"
@@ -35,6 +37,10 @@
 #include "string_formatter.h"
 #include "trap.h"
 #include "type_id.h"
+#include "units.h"
+#include "veh_type.h"
+#include "vehicle.h"
+#include "vpart_position.h"
 
 namespace
 {
@@ -784,7 +790,7 @@ TEST_CASE( "mp_item_plan_skips_missing_item_and_logs", "[mp][aim]" )
     CHECK( steps[1].status == mp_item_status::active );
     CHECK_FALSE( u.activity.is_null() );
     CHECK( item_log_contains(
-               "Cannot place your TEST rock here because The item is no longer there.." ) );
+               "Cannot place your TEST rock here because The item is no longer there." ) );
 }
 
 TEST_CASE( "mp_item_plan_skips_full_destination", "[mp][aim]" )
@@ -892,6 +898,9 @@ TEST_CASE( "mp_item_plan_continues_next_round", "[mp][aim]" )
     CHECK( steps[0].status == mp_item_status::active );
     CHECK( steps[1].status == mp_item_status::queued );
     CHECK( mp_item_plan_is_running( 0 ) );
+    // The queue's own in-flight step reads as busy; that is not a refusal and
+    // must not be broadcast as one.
+    CHECK( mp_plan_error( 0 ).empty() );
 
     // The activity ends and the round reset empties the plan slot; the queue
     // itself is still the committed intent and the next step starts.
@@ -904,6 +913,7 @@ TEST_CASE( "mp_item_plan_continues_next_round", "[mp][aim]" )
     CHECK( steps[0].status == mp_item_status::done );
     CHECK( steps[1].status == mp_item_status::active );
     CHECK_FALSE( u.activity.is_null() );
+    CHECK( mp_plan_error( 0 ).empty() );
 }
 
 TEST_CASE( "mp_item_plan_cancel_left_active_step_completes", "[mp][aim]" )
@@ -937,6 +947,52 @@ TEST_CASE( "mp_item_plan_cancel_left_active_step_completes", "[mp][aim]" )
     REQUIRE( steps.size() == 1 );
     CHECK( steps[0].status == mp_item_status::done );
     CHECK_FALSE( mp_item_plan_is_running( 0 ) );
+}
+
+TEST_CASE( "mp_item_plan_skips_a_destroyed_vehicle", "[mp][aim]" )
+{
+    restore_active_state restore;
+    mp_plan_test::setup_plan_test( 2 );
+
+    avatar &u = g->player_at( 0 );
+    u.set_moves( 1000 );
+    map &here = get_map();
+    const vproto_id vehicle_prototype_test_shopping_cart( "test_shopping_cart" );
+    const tripoint_bub_ms vehicle_pos = u.pos_bub() + tripoint_rel_ms::east;
+    vehicle *const veh = here.add_vehicle( vehicle_prototype_test_shopping_cart,
+                                           vehicle_pos, 0_degrees, 0,
+                                           veh_spawn_status::UNDAMAGED );
+    REQUIRE( veh != nullptr );
+    const std::optional<vpart_reference> cargo = here.veh_at( vehicle_pos ).cargo();
+    REQUIRE( cargo );
+    here.rebuild_vehicle_level_caches();
+
+    // The snapshot names the cargo area by its opaque session token.
+    const aim_snapshot snap = aim_build_snapshot( u, 0u );
+    std::string vehicle_area;
+    for( const aim_area_row &area : snap.areas ) {
+        if( area.id.rfind( "vehicle:", 0 ) == 0 &&
+            area.vehicle_part == static_cast<int>( cargo->part_index() ) ) {
+            vehicle_area = area.id;
+        }
+    }
+    REQUIRE_FALSE( vehicle_area.empty() );
+
+    const int64_t uid = item_add_rock( u );
+    std::string err;
+    REQUIRE( mp_item_plan_submit( 0, { item_transfer( 1, uid, vehicle_area ) }, err ) );
+    REQUIRE( mp_item_plan_start( 0, err ) );
+
+    // The map deletes the vehicle; the token table still holds its address.
+    here.destroy_vehicle( veh );
+
+    REQUIRE( mp_item_plan_step( 0, err ) );
+    const std::vector<mp_item_step> steps = mp_item_plan_steps( 0 );
+    REQUIRE( steps.size() == 1 );
+    CHECK( steps[0].status == mp_item_status::skipped );
+    CHECK( steps[0].reason == "That vehicle is no longer there." );
+    // Nothing was lost or duplicated by the skipped step.
+    CHECK( u.inv->amount_of( itype_item_test_rock ) == 1 );
 }
 
 TEST_CASE( "mp_plan_pass_is_refused_while_the_item_queue_runs", "[mp][aim]" )

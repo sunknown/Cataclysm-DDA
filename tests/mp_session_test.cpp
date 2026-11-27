@@ -4066,6 +4066,18 @@ TEST_CASE( "mp_item_plan_snapshot_is_sent_without_baton", "[mp][inventory]" )
     }
     CHECK( has_waiting );
     CHECK_FALSE( has_active );
+
+    // A flush with no world change is silent; the body hash and revision
+    // coalesce it. Settle whatever the last poll changed first.
+    mp_activate_world();
+    mp_item_plan_flush( 1 );
+    harness.pump_clients();
+    mp_inventory_snapshot settled;
+    harness.wait_inventory_snapshot( 1, 300, settled );
+    mp_item_plan_flush( 1 );
+    mp_item_plan_flush( 1 );
+    mp_inventory_snapshot repeated;
+    CHECK_FALSE( harness.wait_inventory_snapshot( 1, 300, repeated ) );
 }
 
 TEST_CASE( "mp_inventory_detail_builds_for_a_waiting_seat", "[mp][inventory]" )
@@ -4102,6 +4114,43 @@ TEST_CASE( "mp_inventory_detail_builds_for_a_waiting_seat", "[mp][inventory]" )
     CHECK( detail.item_uid == uid );
     CHECK( detail.name.find( "rock" ) != std::string::npos );
     CHECK_FALSE( detail.actions.empty() );
+}
+
+TEST_CASE( "mp_inventory_detail_answers_a_vanished_item", "[mp][inventory]" )
+{
+    restore_active_state restore;
+    mp_session_harness harness( 2 );
+    prepare_two_seat_round( harness, 100 );
+    mp_activate_world();
+    harness.set_client_caps( 1, MP_CAP_INVENTORY );
+
+    avatar &waiting = g->player_at( 1 );
+    item &rock = waiting.inv->add_item( item( itype_id( "test_rock" ) ) );
+    const int64_t uid = rock.uid().get_value();
+
+    harness.send_inventory_open( 1 );
+    int turns = 0;
+    REQUIRE( harness.run_until( [&turns]() {
+        return ++turns >= 2;
+    }, 10 ) );
+    mp_inventory_snapshot snap;
+    REQUIRE( harness.wait_inventory_snapshot( 1, 2000, snap ) );
+
+    // The item leaves the world; the pending request is still answered, with
+    // a refusal body rather than silence.
+    mp_activate_world();
+    waiting.remove_weapon();
+    waiting.inv->clear();
+    harness.send_inventory_detail( 1, uid );
+    turns = 0;
+    REQUIRE( harness.run_until( [&turns]() {
+        return ++turns >= 2;
+    }, 10 ) );
+    mp_inventory_detail detail;
+    REQUIRE( harness.wait_inventory_detail( 1, 2000, detail ) );
+    CHECK( detail.item_uid == uid );
+    CHECK( detail.name.empty() );
+    CHECK( detail.info.find( "no longer" ) != std::string::npos );
 }
 
 TEST_CASE( "mp_item_plan_skip_sends_inventory_result", "[mp][inventory]" )

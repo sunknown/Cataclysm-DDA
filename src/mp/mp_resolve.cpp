@@ -264,6 +264,9 @@ void set_step_status( const size_t slot, const uint32_t step_id,
                       const mp_item_status status, std::string reason = {} )
 {
     mp_item_plan_set_status( slot, step_id, status, std::move( reason ) );
+    // A step changing state is the plan advancing; an old refusal must not
+    // outlive it and be broadcast beside a healthy queue.
+    mp_plan_set_error( slot, std::string() );
     note_step_result( slot, step_id );
 }
 
@@ -272,8 +275,14 @@ void set_step_status( const size_t slot, const uint32_t step_id,
 void log_step_skip( const mp_item_step &step, const std::string &reason )
 {
     const std::string name = step.label.empty() ? std::string( _( "item" ) ) : step.label;
+    // Engine reasons are complete sentences ending in '.', while the template
+    // supplies its own full stop: one terminal period, not two.
+    std::string text = reason;
+    if( !text.empty() && text.back() == '.' ) {
+        text.pop_back();
+    }
     add_msg( m_bad, string_format( _( "Cannot place your %s here because %s." ),
-                                   name, reason ) );
+                                   name, text ) );
 }
 
 // A cancelled queue keeps its active step for the client's display. Once the
@@ -653,7 +662,13 @@ void mp_apply_plan( avatar &ava, const mp_plan &plan )
     const size_t slot = slot_of( ava );
     // A committed plan still has to be startable when the round reaches it:
     // the pool may have emptied in between. Nothing is spent when it is not.
+    // An item queue whose own step is in flight reads as busy; that is not a
+    // refusal, it is the plan already running, so it must not be broadcast.
     if( !can_start( slot, ava ) ) {
+        if( plan.kind == mp_plan_kind::items && slot != no_slot &&
+            mp_item_plan_is_running( slot ) && !ava.activity.is_null() ) {
+            return;
+        }
         if( slot != no_slot ) {
             mp_plan_set_error( slot, no_action_reason( slot, ava ) );
         }
@@ -723,7 +738,11 @@ bool mp_resolve_round( const size_t player_count )
         if( !can_start( slot, ava ) ) {
             // Ready is not a promise that the seat can still start: AP can be
             // spent, or the seat can stop being able to act, before the round
-            // resolves.
+            // resolves. The queue's own in-flight step is the exception: it is
+            // busy because the plan is already running, not refused.
+            if( mp_item_plan_is_running( slot ) && !ava.activity.is_null() ) {
+                continue;
+            }
             mp_plan_set_error( slot, no_action_reason( slot, ava ) );
             continue;
         }
