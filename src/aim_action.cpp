@@ -200,6 +200,9 @@ static bool aim_item_can_unload( const item &it )
     if( it.has_flag( flag_BRASS_CATCHER ) && !it.is_container_empty() ) {
         return true;
     }
+    if( !it.is_gun() && !it.uses_magazine() ) {
+        return false;
+    }
     return !it.magazines_current().empty() || it.ammo_remaining() > 0 || it.casings_count() > 0;
 }
 
@@ -975,10 +978,11 @@ std::vector<aim_action_entry> aim_available_actions( Character &who, const item_
         unload.action_id = "unload";
         unload.label = sources.size() == 1 ? _( "unload" ) :
                        string_format( _( "unload %s" ), source->tname() );
+        const ret_val<void> source_valid = aim_validate_unload_source( source );
         const ret_val<void> contents = aim_validate_unload_contents( source );
-        unload.available = contents.success();
+        unload.available = source_valid.success() && contents.success();
         if( !unload.available ) {
-            unload.reason = contents.str();
+            unload.reason = source_valid.success() ? contents.str() : source_valid.str();
         }
         if( sources.size() > 1 ) {
             unload.required_choices.push_back( { "ammo", { source->uid().get_value() } } );
