@@ -42,7 +42,9 @@ struct aim_item_row {
     int64_t uid = 0;
     // Immediate container item UID, or 0 for a top-level row.
     int64_t parent_uid = 0;
-    // The top-level area id this row belongs to.
+    // The area this row is listed in: a top-level area id for a top-level row,
+    // "container:<parent_uid>" for a nested row. A container area therefore
+    // lists its direct children only.
     std::string area;
     std::string name;
     std::string type_id;

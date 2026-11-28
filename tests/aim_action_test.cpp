@@ -22,6 +22,8 @@
 #include "point.h"
 #include "ret_val.h"
 #include "type_id.h"
+#include "vehicle.h"
+#include "vpart_position.h"
 
 static const itype_id itype_test_9mm_ammo( "test_9mm_ammo" );
 static const itype_id itype_test_backpack( "test_backpack" );
@@ -41,6 +43,10 @@ static const itype_id itype_battery( "battery" );
 static const itype_id itype_heavy_battery_cell( "heavy_battery_cell" );
 static const itype_id itype_bottle_plastic( "bottle_plastic" );
 static const itype_id itype_water( "water" );
+
+static const vpart_id vpart_cargo_bag( "cargo_bag" );
+static const vpart_id vpart_frame( "frame" );
+static const vproto_id vehicle_prototype_none( "none" );
 
 static const activity_id ACT_READ( "ACT_READ" );
 static const activity_id ACT_RELOAD( "ACT_RELOAD" );
@@ -808,6 +814,124 @@ TEST_CASE( "aim_action_plan_refuses_liquid_spill_pickup", "[aim][action]" )
     CHECK_FALSE( plan.success() );
     CHECK( plan.str().find( "liquid or gas" ) != std::string::npos );
 
+    ret_val<void> interactive = aim_action_validate( u, req, true );
+    INFO( interactive.str() );
+    REQUIRE( interactive.success() );
+}
+
+TEST_CASE( "aim_action_vehicle_destination_is_the_targetable_part", "[aim][action]" )
+{
+    avatar &u = aim_setup();
+    map &here = get_map();
+    const tripoint_bub_ms pos = u.pos_bub();
+    vehicle *veh = here.add_vehicle( vehicle_prototype_none, pos, 0_degrees, 0,
+                                     veh_spawn_status::UNDAMAGED );
+    REQUIRE( veh != nullptr );
+    REQUIRE( veh->install_part( here, point_rel_ms::zero, vpart_frame ) >= 0 );
+    REQUIRE( veh->install_part( here, point_rel_ms( 1, 0 ), vpart_frame ) >= 0 );
+    const int first_part = veh->install_part( here, point_rel_ms::zero, vpart_cargo_bag );
+    const int second_part = veh->install_part( here, point_rel_ms( 1, 0 ), vpart_cargo_bag );
+    REQUIRE( first_part >= 0 );
+    REQUIRE( second_part >= 0 );
+    here.rebuild_vehicle_level_caches();
+    const tripoint_bub_ms first_pos = veh->bub_part_pos( here, first_part );
+
+    item_location rock = u.i_add( item( itype_test_rock ) );
+    REQUIRE( rock );
+    aim_action_request req;
+    req.action = aim_action_kind::transfer;
+    req.item = rock->uid().get_value();
+    req.source = aim_inventory_ref();
+    req.destination = aim_ref( AIM_CENTER, first_pos );
+    req.destination.in_vehicle = true;
+    req.destination.vehicle_part = second_part;
+    req.quantity = 1;
+
+    // The part exists and is cargo, but it is not the part veh_at(pos).cargo()
+    // selects, so the move-items actor could not honour it.
+    ret_val<void> other_part = aim_action_validate( u, req );
+    CHECK_FALSE( other_part.success() );
+
+    req.destination.vehicle_part = first_part;
+    ret_val<void> targetable = aim_action_validate( u, req );
+    INFO( targetable.str() );
+    REQUIRE( targetable.success() );
+}
+
+TEST_CASE( "aim_action_vehicle_destination_requires_space", "[aim][action]" )
+{
+    avatar &u = aim_setup();
+    map &here = get_map();
+    const tripoint_bub_ms pos = u.pos_bub();
+    vehicle *veh = here.add_vehicle( vehicle_prototype_none, pos, 0_degrees, 0,
+                                     veh_spawn_status::UNDAMAGED );
+    REQUIRE( veh != nullptr );
+    REQUIRE( veh->install_part( here, point_rel_ms::zero, vpart_frame ) >= 0 );
+    const int cargo_part = veh->install_part( here, point_rel_ms::zero, vpart_cargo_bag );
+    REQUIRE( cargo_part >= 0 );
+    here.rebuild_vehicle_level_caches();
+    const std::optional<vpart_reference> cargo = here.veh_at( pos ).cargo();
+    REQUIRE( cargo );
+
+    int guard = 0;
+    while( guard++ < 5000 &&
+           cargo->vehicle().get_items( cargo->part() ).amount_can_fit(
+               item( itype_test_rock ) ) > 0 ) {
+        REQUIRE( cargo->vehicle().add_item( here, cargo->part(),
+                                            item( itype_test_rock ) ) );
+    }
+    REQUIRE( cargo->vehicle().get_items( cargo->part() ).amount_can_fit(
+                 item( itype_test_rock ) ) == 0 );
+
+    item_location rock = u.i_add( item( itype_test_rock ) );
+    REQUIRE( rock );
+    aim_action_request req;
+    req.action = aim_action_kind::transfer;
+    req.item = rock->uid().get_value();
+    req.source = aim_inventory_ref();
+    req.destination = aim_ref( AIM_CENTER, pos );
+    req.destination.in_vehicle = true;
+    req.destination.vehicle_part = cargo_part;
+    req.quantity = 1;
+
+    ret_val<void> full = aim_action_validate( u, req );
+    CHECK_FALSE( full.success() );
+    CHECK( full.str().find( "full" ) != std::string::npos );
+    // The refusal is validation-only; the carried rock did not move.
+    CHECK( rock );
+    CHECK( u.amount_of( itype_test_rock ) == 1 );
+}
+
+TEST_CASE( "aim_action_favorite_ground_transfer_requires_choice", "[aim][action]" )
+{
+    avatar &u = aim_setup();
+    map &here = get_map();
+    const tripoint_bub_ms pos = u.pos_bub();
+    const tripoint_bub_ms dest = pos + tripoint_rel_ms( 1, 0, 0 );
+    ( void )here;
+
+    item_location favorite = u.i_add( item( itype_test_rock ) );
+    REQUIRE( favorite );
+    favorite->set_favorite( true );
+
+    aim_action_request req;
+    req.action = aim_action_kind::transfer;
+    req.item = favorite->uid().get_value();
+    req.source = aim_inventory_ref();
+    req.destination = aim_ref( AIM_EAST, dest );
+    req.quantity = 1;
+
+    ret_val<void> plan = aim_action_validate( u, req );
+    CHECK_FALSE( plan.success() );
+    CHECK( plan.str().find( "favorite" ) != std::string::npos );
+
+    req.choices.confirm_favorites = true;
+    ret_val<void> confirmed = aim_action_validate( u, req );
+    INFO( confirmed.str() );
+    REQUIRE( confirmed.success() );
+
+    // The text AIM asks its own question and sets the same answer, so the
+    // interactive check accepts the answered transfer.
     ret_val<void> interactive = aim_action_validate( u, req, true );
     INFO( interactive.str() );
     REQUIRE( interactive.success() );

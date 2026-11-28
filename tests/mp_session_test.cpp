@@ -44,6 +44,7 @@
 #include "path_info.h"
 #include "worldfactory.h"
 #include "mp/mp_context.h"
+#include "mp/mp_item_plan.h"
 #include "mp/mp_loopback_transport.h"
 #include "mp/mp_plan.h"
 #include "mp/mp_protocol.h"
@@ -4255,6 +4256,55 @@ TEST_CASE( "two_clients_native_aim_plan_continues_across_rounds", "[mp][inventor
         }
     }
     CHECK( carried );
+}
+
+TEST_CASE( "party_body_keeps_a_running_item_plan_after_a_round_reset", "[mp][inventory]" )
+{
+    restore_active_state restore;
+    mp_session_harness harness( 2 );
+    prepare_two_seat_round( harness, 100 );
+    mp_activate_world();
+    harness.set_client_caps( 1, MP_CAP_INVENTORY );
+
+    avatar &planner = g->player_at( 1 );
+    REQUIRE( planner.wear_item( item( itype_backpack ), false ).has_value() );
+    const tripoint_bub_ms tile = planner.pos_bub() + tripoint_rel_ms::east;
+    item &ground = get_map().add_item_or_charges( tile, item( itype_id( "test_rock" ) ) );
+    const int64_t uid = ground.uid().get_value();
+
+    mp_inventory_step step;
+    step.step_id = 1;
+    step.action = "transfer";
+    step.item_uid = uid;
+    step.source = session_map_id( tile );
+    step.destination = "inventory";
+    step.quantity = 1;
+    step.label = "TEST rock";
+    harness.send_inventory_plan( 1, { step } );
+    harness.send_inventory_start( 1 );
+    REQUIRE( harness.run_until( []() {
+        return mp_item_plan_is_running( 1 ) && mp_plan_of( 1 ).kind == mp_plan_kind::items;
+    }, 20 ) );
+
+    // Seat 0 answers so the round can resolve. The resolution empties seat 1's
+    // plan slot; the queue keeps running across the reset.
+    harness.send_pass( 0, 2 );
+    REQUIRE( harness.run_until( []() {
+        return mp_item_plan_is_running( 1 ) && mp_plan_of( 1 ).kind == mp_plan_kind::none;
+    }, 30 ) );
+
+    mp_party_msg party;
+    REQUIRE( harness.wait_party( 0, 2000, party ) );
+    bool saw_items = false;
+    for( const mp_party_seat &seat : party.seats ) {
+        if( seat.slot == 1 ) {
+            saw_items = true;
+            CHECK( seat.plan == mp_plan_kind::items );
+            CHECK( seat.pcost > 0 );
+            CHECK( seat.ready );
+        }
+    }
+    CHECK( saw_items );
 }
 
 TEST_CASE( "mp_item_plan_skip_sends_inventory_result", "[mp][inventory]" )

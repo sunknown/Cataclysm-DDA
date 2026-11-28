@@ -282,7 +282,13 @@ static std::vector<mp_party_seat> party_seats()
     for( size_t slot = 0; slot < slot_count; ++slot ) {
         const bool ready = mp_plan_is_ready( slot );
         const bool passed = mp_plan_is_passed( slot );
-        const mp_plan plan = mp_plan_of( slot );
+        mp_plan plan = mp_plan_of( slot );
+        // The round reset empties the plan slot after every resolution, while a
+        // multi-round item queue keeps running. Publish that queue's own intent
+        // so the party panel does not show a ready seat with no plan.
+        if( plan.kind == mp_plan_kind::none && mp_item_plan_is_running( slot ) ) {
+            plan.kind = mp_plan_kind::items;
+        }
         const int cost = mp_plan_cost( slot, plan );
         const std::string error = mp_plan_error( slot );
         avatar &ava = g->player_at( slot );
@@ -702,25 +708,26 @@ void mp_item_plan_flush( const size_t slot )
     // it, so a round that changed nothing sends nothing.
     mp_inventory_snapshot snap = inventory_snapshot_of( who, session->inventory_rev + 1 );
     fill_plan_rows( snap, slot );
-    if( snap.areas.size() > MP_INVENTORY_MAX_AREAS ||
-        snap.items.size() > MP_INVENTORY_MAX_ITEMS ) {
-        // A body the peer would drop whole is worse than the last good one.
-        return;
-    }
     mp_control msg;
     msg.kind = mp_control_kind::inventory_snapshot;
     msg.inventory_snapshot = std::move( snap );
     const std::string body = mp_control_to_json( msg );
     const uint64_t hash = inventory_body_hash( body );
-    if( session->inventory_sent_once && hash == session->inventory_hash ) {
+    const bool unchanged = session->inventory_sent_once && hash == session->inventory_hash;
+    // Remember the body even when it cannot be sent: the same over-cap or
+    // over-size snapshot must not be rebuilt and re-serialized on every poll.
+    session->inventory_hash = hash;
+    session->inventory_sent_once = true;
+    if( msg.inventory_snapshot.areas.size() > MP_INVENTORY_MAX_AREAS ||
+        msg.inventory_snapshot.items.size() > MP_INVENTORY_MAX_ITEMS ) {
+        // A body the peer would drop whole is worse than the last good one.
+        return;
+    }
+    if( unchanged ) {
         // Nothing changed since the last body, so nothing goes out and the
         // revision stays put.
         return;
     }
-    // Remember the body even when it cannot be framed: the same over-size
-    // snapshot must not be retried on every poll, and the previous one stands.
-    session->inventory_hash = hash;
-    session->inventory_sent_once = true;
     if( body.size() > MP_MAX_FRAME_BYTES ) {
         return;
     }

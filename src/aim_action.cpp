@@ -18,6 +18,7 @@
 #include "translations.h"
 #include "try_parse_integer.h"
 #include "vehicle.h"
+#include "vpart_position.h"
 
 static ret_val<void> aim_fail( const std::string &reason )
 {
@@ -168,8 +169,31 @@ static ret_val<void> aim_validate_destination( Character &who, item_location &ta
         if( !vp ) {
             return aim_fail( _( "The vehicle is no longer there." ) );
         }
-        if( destination.vehicle_part >= vp->vehicle().part_count() ) {
+        if( destination.vehicle_part < 0 ||
+            destination.vehicle_part >= vp->vehicle().part_count() ) {
             return aim_fail( _( "The vehicle part is no longer there." ) );
+        }
+        // The move-items actor has no part argument: put_into_vehicle_or_drop()
+        // inserts into veh_at(dest).cargo(), the first unbroken cargo part on the
+        // tile. Only that part is executable until a part-aware insert actor
+        // exists, so refuse a plan that names any other part rather than letting
+        // it land in a different trunk. The snapshot still lists every part.
+        const std::optional<vpart_reference> cargo = vp.cargo();
+        if( !cargo ) {
+            return aim_fail( _( "The vehicle has no cargo space there." ) );
+        }
+        if( destination.vehicle_part != static_cast<int>( cargo->part_index() ) ) {
+            return aim_fail( string_format(
+                                 _( "Only the %s can be reached from that spot." ),
+                                 cargo->part().name( false ) ) );
+        }
+        item copy = it;
+        if( copy.count_by_charges() ) {
+            copy.charges = quantity;
+        }
+        const int fits = cargo->vehicle().get_items( cargo->part() ).amount_can_fit( copy );
+        if( fits < ( copy.count_by_charges() ? quantity : 1 ) ) {
+            return aim_fail( string_format( _( "The %s is full." ), cargo->part().name( false ) ) );
         }
     }
     return ret_val<void>::make_success();
@@ -624,19 +648,30 @@ ret_val<void> aim_action_validate( Character &who, const aim_action_request &req
         }
     }
 
-    if( req.action == aim_action_kind::drop ) {
-        if( !aim_is_map_area( req.destination.area ) ) {
-            return aim_fail( _( "You can't drop items there." ) );
-        }
-        if( target.held_by( who ) && it.is_favorite && !req.choices.confirm_favorites ) {
-            return aim_fail( string_format( _( "The %s is a favorite; it was not dropped." ),
-                                            it.tname() ) );
-        }
-        if( req.destination.in_vehicle ) {
-            ret_val<void> spill = aim_validate_spill( it, req.choices.spill_contents, interactive );
-            if( !spill.success() ) {
-                return spill;
-            }
+    if( req.action == aim_action_kind::drop &&
+        !aim_is_map_area( req.destination.area ) ) {
+        return aim_fail( _( "You can't drop items there." ) );
+    }
+
+    // A transfer to open ground is the native screen's drop: it is the same
+    // irreversible move, so it needs the same favorite answer. This stays in
+    // the plan branch; the interactive text AIM already asked its question.
+    const bool ground_transfer = req.action == aim_action_kind::transfer &&
+                                 aim_is_map_area( req.destination.area ) &&
+                                 !req.destination.in_vehicle;
+    if( ( req.action == aim_action_kind::drop || ground_transfer ) &&
+        target.held_by( who ) && it.is_favorite && !req.choices.confirm_favorites ) {
+        return aim_fail( string_format( _( "The %s is a favorite; it was not moved." ),
+                                        it.tname() ) );
+    }
+
+    // A bucket carried into a vehicle's cargo is spilled by the insert path
+    // without asking. A plan answers spill up front or skips; the text UI keeps
+    // its own prompt.
+    if( req.destination.in_vehicle ) {
+        ret_val<void> spill = aim_validate_spill( it, req.choices.spill_contents, interactive );
+        if( !spill.success() ) {
+            return spill;
         }
     }
 
@@ -971,6 +1006,43 @@ std::vector<aim_action_entry> aim_available_actions( Character &who, const item_
         activate.reason = _( "Activation needs the interactive item menu." );
         entries.push_back( std::move( activate ) );
     }
+
+    // Transfer and drop are pane operations, not text-menu entries, but the
+    // native screen builds them from this same schema. List every boolean the
+    // server would otherwise have to ask for; the editor copies these into the
+    // step and the resolver refuses a required answer that is missing.
+    aim_action_entry transfer;
+    transfer.action_id = "transfer";
+    transfer.label = _( "transfer" );
+    transfer.available = true;
+    if( it.is_favorite ) {
+        transfer.required_choices.push_back( { "confirm_favorites", {} } );
+    }
+    if( it.is_bucket_nonempty() ) {
+        transfer.required_choices.push_back( { "spill_contents", {} } );
+    }
+    if( !owned_for_plan ) {
+        transfer.required_choices.push_back( { "thief", {} } );
+    }
+    // Optional opt-in: a step that sets this may fill what fits and leave the
+    // rest, while an unset step skips a destination that cannot take it all.
+    transfer.required_choices.push_back( { "move_as_much", {} } );
+    entries.push_back( std::move( transfer ) );
+
+    aim_action_entry drop;
+    drop.action_id = "drop";
+    drop.label = _( "drop" );
+    drop.available = loc.held_by( who );
+    if( !drop.available ) {
+        drop.reason = _( "You are not carrying that." );
+    }
+    if( it.is_favorite ) {
+        drop.required_choices.push_back( { "confirm_favorites", {} } );
+    }
+    if( it.is_bucket_nonempty() ) {
+        drop.required_choices.push_back( { "spill_contents", {} } );
+    }
+    entries.push_back( std::move( drop ) );
 
     const std::vector<item_location> sources = aim_unload_sources( loc );
     for( const item_location &source : sources ) {

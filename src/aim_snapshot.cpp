@@ -182,7 +182,8 @@ class snapshot_builder
             }
         }
 
-        void remember_container_area( const item &it, const std::string &area_id )
+        void remember_container_area( const item &it, const std::string &area_id,
+                                      const aim_area_row *parent_context )
         {
             if( !it.is_container() ) {
                 return;
@@ -195,12 +196,17 @@ class snapshot_builder
             area.id = "container:" + std::to_string( uid );
             area.label = it.tname();
             area.container_uid = uid;
-            const auto top = area_index_.find( area_id );
-            if( top != area_index_.end() ) {
-                const aim_area_row &parent = snap_.areas[top->second];
-                area.pos = parent.pos;
-                area.in_vehicle = parent.in_vehicle;
-                area.vehicle_part = parent.vehicle_part;
+            const aim_area_row *context = parent_context;
+            if( context == nullptr ) {
+                const auto top = area_index_.find( area_id );
+                if( top != area_index_.end() ) {
+                    context = &snap_.areas[top->second];
+                }
+            }
+            if( context != nullptr ) {
+                area.pos = context->pos;
+                area.in_vehicle = context->in_vehicle;
+                area.vehicle_part = context->vehicle_part;
             }
             container_areas_.emplace( uid, std::move( area ) );
         }
@@ -217,10 +223,15 @@ class snapshot_builder
                 return;
             }
 
+            // A nested row belongs to its immediate parent container's own area,
+            // so the client can project that container's direct children.
+            const std::string row_area = parent_uid == 0 ? area_id :
+                                         "container:" + std::to_string( parent_uid );
+
             aim_item_row row;
             row.uid = uid;
             row.parent_uid = parent_uid;
-            row.area = area_id;
+            row.area = row_area;
             row.count = it.count_by_charges() ? it.charges : 1;
             row.name = it.tname( row.count );
             row.type_id = it.typeId().str();
@@ -248,12 +259,19 @@ class snapshot_builder
                 container->second.volume += row.volume;
                 container->second.weight += row.weight;
             }
-            remember_container_area( it, area_id );
+            const aim_area_row *parent_context = nullptr;
+            if( parent_uid != 0 ) {
+                const auto parent = container_areas_.find( parent_uid );
+                if( parent != container_areas_.end() ) {
+                    parent_context = &parent->second;
+                }
+            }
+            remember_container_area( it, row_area, parent_context );
             snap_.items.push_back( std::move( row ) );
 
             item &mutable_item = *loc.get_item();
             for( item *child : mutable_item.all_items_top( pocket_type::CONTAINER ) ) {
-                add_item_tree( area_id, item_location( loc, child ), uid );
+                add_item_tree( row_area, item_location( loc, child ), uid );
             }
         }
 

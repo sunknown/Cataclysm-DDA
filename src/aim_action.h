@@ -73,6 +73,11 @@ struct aim_action_choice_requirement {
 /**
  * One action offered for an item. Stable serializable schema: Task 3's
  * snapshot carries it and the client renders label/reason.
+ *
+ * `transfer` and `drop` are pane operations rather than text-menu entries, but
+ * they appear here too so the native screen can copy their required boolean
+ * choices (`confirm_favorites`, `spill_contents`, `thief`, `move_as_much`)
+ * into a step instead of guessing. A boolean choice has no `item_options`.
  */
 struct aim_action_entry {
     std::string action_id;

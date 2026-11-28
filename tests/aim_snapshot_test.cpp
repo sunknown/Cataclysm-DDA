@@ -110,6 +110,12 @@ static aim_action_kind snapshot_action_kind( const std::string &action_id )
     if( action_id == "read" || action_id == "reload" || action_id == "activate" ) {
         return aim_action_kind::item_action;
     }
+    if( action_id == "transfer" ) {
+        return aim_action_kind::transfer;
+    }
+    if( action_id == "drop" ) {
+        return aim_action_kind::drop;
+    }
     FAIL( "snapshot returned an unknown action id: " << action_id );
     return aim_action_kind::transfer;
 }
@@ -197,14 +203,64 @@ TEST_CASE( "aim_snapshot_nests_containers", "[aim][snapshot]" )
     const aim_item_row *bottle_row = snapshot_row( snap, bottle_uid );
     REQUIRE( bottle_row != nullptr );
     CHECK( bottle_row->parent_uid == backpack_uid );
-    CHECK( bottle_row->area == "worn" );
+    CHECK( bottle_row->area == "container:" + std::to_string( backpack_uid ) );
     CHECK( snapshot_area( snap, "container:" + std::to_string( bottle_uid ) ) != nullptr );
 
     const aim_item_row *rock_row = snapshot_row( snap, rock_uid );
     REQUIRE( rock_row != nullptr );
     CHECK( rock_row->parent_uid == bottle_uid );
-    CHECK( rock_row->area == "worn" );
+    CHECK( rock_row->area == "container:" + std::to_string( bottle_uid ) );
     CHECK( snapshot_uid_count( snap, rock_uid ) == 1 );
+}
+
+TEST_CASE( "aim_snapshot_container_areas_list_direct_children", "[aim][snapshot]" )
+{
+    avatar &u = snapshot_setup();
+
+    item backpack( itype_test_backpack );
+    REQUIRE( backpack.put_in( item( itype_test_watertight_open_sealed_container_250ml ),
+                              pocket_type::CONTAINER ).success() );
+    item *bottle = backpack.get_contents().all_items_top().front();
+    REQUIRE( bottle != nullptr );
+    REQUIRE( bottle->put_in( item( itype_test_rock ), pocket_type::CONTAINER ).success() );
+
+    REQUIRE( u.wear_item( backpack, false ) );
+    std::vector<item *> worn_items;
+    u.worn.inv_dump( worn_items );
+    REQUIRE( worn_items.size() == 1 );
+    item *worn_backpack = worn_items.front();
+    item *worn_bottle = worn_backpack->get_contents().all_items_top().front();
+    item *worn_rock = worn_bottle->get_contents().all_items_top().front();
+    REQUIRE( worn_rock != nullptr );
+    const int64_t backpack_uid = worn_backpack->uid().get_value();
+    const int64_t bottle_uid = worn_bottle->uid().get_value();
+    const int64_t rock_uid = worn_rock->uid().get_value();
+
+    const aim_snapshot snap = aim_build_snapshot( u, 1u );
+
+    int backpack_children = 0;
+    int bottle_children = 0;
+    int worn_top_level = 0;
+    for( const aim_item_row &row : snap.items ) {
+        if( row.area == "container:" + std::to_string( backpack_uid ) ) {
+            backpack_children++;
+            CHECK( row.uid == bottle_uid );
+        }
+        if( row.area == "container:" + std::to_string( bottle_uid ) ) {
+            bottle_children++;
+            CHECK( row.uid == rock_uid );
+        }
+        if( row.area == "worn" ) {
+            worn_top_level++;
+            CHECK( row.uid == backpack_uid );
+        }
+    }
+    CHECK( backpack_children == 1 );
+    CHECK( bottle_children == 1 );
+    // The nested rock is no longer listed in the top-level worn area.
+    CHECK( worn_top_level == 1 );
+    CHECK( snapshot_area( snap, "container:" + std::to_string( backpack_uid ) ) != nullptr );
+    CHECK( snapshot_area( snap, "container:" + std::to_string( bottle_uid ) ) != nullptr );
 }
 
 TEST_CASE( "aim_snapshot_area_totals_count_charges_once", "[aim][snapshot]" )
@@ -403,6 +459,13 @@ TEST_CASE( "aim_snapshot_actions_match_validation", "[aim][snapshot]" )
             }
             saw_available = true;
 
+            // Transfer/drop are pane operations and have no single source and
+            // destination in a snapshot row; their explicit choices are covered
+            // by aim_action_test.
+            if( entry.action_id == "transfer" || entry.action_id == "drop" ) {
+                continue;
+            }
+
             aim_action_request req;
             req.action = snapshot_action_kind( entry.action_id );
             req.item = row.uid;
@@ -410,7 +473,20 @@ TEST_CASE( "aim_snapshot_actions_match_validation", "[aim][snapshot]" )
                 req.choices.action_id = entry.action_id;
             }
             for( const aim_action_choice_requirement &choice : entry.required_choices ) {
-                REQUIRE_FALSE( choice.item_options.empty() );
+                if( choice.item_options.empty() ) {
+                    if( choice.name == "confirm_favorites" ) {
+                        req.choices.confirm_favorites = true;
+                    } else if( choice.name == "spill_contents" ) {
+                        req.choices.spill_contents = true;
+                    } else if( choice.name == "thief" ) {
+                        req.choices.thief = true;
+                    } else if( choice.name == "move_as_much" ) {
+                        req.choices.move_as_much = true;
+                    } else {
+                        FAIL( "snapshot returned an unknown boolean choice: " << choice.name );
+                    }
+                    continue;
+                }
                 if( choice.name == "action_params" ) {
                     req.choices.action_params = std::to_string( choice.item_options.front() );
                 } else if( choice.name == "ammo" ) {
