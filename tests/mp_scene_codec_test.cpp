@@ -62,6 +62,11 @@ bool same( const mp_scene_creature &a, const mp_scene_creature &b )
            std::tie( b.x, b.y, b.z_rel, b.id_idx, b.size_hint, b.flags );
 }
 
+bool same( const mp_scene_worn_item &a, const mp_scene_worn_item &b )
+{
+    return std::tie( a.creature_idx, a.id_idx ) == std::tie( b.creature_idx, b.id_idx );
+}
+
 bool same( const mp_scene_terrain_run &a, const mp_scene_terrain_run &b )
 {
     return std::tie( a.repeat, a.terrain_idx, a.flags, a.lit ) ==
@@ -94,7 +99,8 @@ bool same( const mp_scene_level &a, const mp_scene_level &b )
            same_vec( a.traps, b.traps, same ) &&
            same_vec( a.constructions, b.constructions, same ) &&
            same_vec( a.graffiti, b.graffiti, same ) &&
-           same_vec( a.creatures, b.creatures, same );
+           same_vec( a.creatures, b.creatures, same ) &&
+           same_vec( a.worn, b.worn, same );
 }
 
 // A scene that exercises every block of the wire format at least once.
@@ -121,7 +127,7 @@ mp_scene fixture_full_scene()
     s.vehicles.push_back( { 5, 0x8000 } );
 
     s.ids = { "", "t_floor", "t_wall", "f_bench", "mon_zombie", "item_rock",
-              "field_blood", "vpart_cart" };
+              "field_blood", "vpart_cart", "avatar", "longshirt", "pants", "hat_ball" };
 
     mp_scene_level ground;
     ground.z_rel = 0;
@@ -135,9 +141,12 @@ mp_scene fixture_full_scene()
     ground.traps = { { 0, 3, 1 } };
     ground.constructions = { { 5, 2, 2, 62 } };
     ground.graffiti = { { 7, 3, 1 } };
-    ground.creatures = { { 4, 2, 0, 4, 150, 1 },
+    ground.creatures = { { 4, 2, 0, 8, 150, 1 },
         // A marker_only creature one level above the player.
         { 5, 1, 1, 4, 0, 0x04 } };
+    // Equipment for the local avatar, outermost first. The co-op-owner wire
+    // case is covered by dedicated codec and decoder tests.
+    ground.worn = { { 0, 9 }, { 0, 10 }, { 0, 11 } };
 
     mp_scene_level below;
     below.z_rel = -1;
@@ -149,8 +158,8 @@ mp_scene fixture_full_scene()
 }
 
 // The smallest scene the decoder accepts: one cell, the mandatory empty
-// dictionary entry, one terrain run, and no masks, vehicles, or overlay
-// entries. Encoded it is 58 bytes on the wire.
+// dictionary entry, one terrain run, no masks, vehicles, overlay entries or
+// worn entries. Encoded it is 60 bytes on the wire.
 mp_scene fixture_minimal_scene()
 {
     mp_scene s;
@@ -213,6 +222,11 @@ struct minimal_body {
     size_t furniture_x = 0;
     size_t furniture_id_idx = 0;
     size_t creature_z_rel = 0;
+    size_t creature_id_idx = 0;
+    size_t creature_flags = 0;
+    size_t worn_count = 0;
+    size_t worn_creature_idx = 0;
+    size_t worn_id_idx = 0;
 };
 
 minimal_body make_minimal_body()
@@ -248,10 +262,12 @@ minimal_body make_minimal_body()
     put_u16( b, 0x8000 );       // heading
 
     f.id_count = b.size();
-    put_u16( b, 2 );            // id_count
+    put_u16( b, 4 );            // id_count
     f.first_id_len = b.size();
     put_id( b, "" );
     put_id( b, "t_floor" );
+    put_id( b, "avatar" );
+    put_id( b, "longshirt" );
 
     f.z_count = b.size();
     put_u8( b, 1 );             // z_count
@@ -313,9 +329,18 @@ minimal_body make_minimal_body()
     put_u16( b, 1 );            // y
     f.creature_z_rel = b.size();
     put_i16( b, 0 );            // z_rel
-    put_u16( b, 1 );            // id_idx
+    f.creature_id_idx = b.size();
+    put_u16( b, 2 );            // id_idx: avatar
     put_u8( b, 2 );             // size_hint
-    put_u8( b, 1 );             // flags
+    f.creature_flags = b.size();
+    put_u8( b, 1 );             // flags: is_you
+
+    f.worn_count = b.size();
+    put_u16( b, 1 );            // worn count
+    f.worn_creature_idx = b.size();
+    put_u16( b, 0 );            // creature_idx
+    f.worn_id_idx = b.size();
+    put_u16( b, 3 );            // id_idx: longshirt
 
     return f;
 }
@@ -369,7 +394,7 @@ std::vector<std::pair<std::string, std::vector<uint8_t>>> fixture_bad_bodies()
                           std::vector<uint8_t>( valid.begin(), valid.begin() + n ) );
     }
     bad.emplace_back( "bad_body_version_0.bin", with_u8( valid, 0, 0 ) );
-    bad.emplace_back( "bad_body_version_2.bin", with_u8( valid, 0, 2 ) );
+    bad.emplace_back( "bad_body_version_1.bin", with_u8( valid, 0, 1 ) );
     bad.emplace_back( "bad_tiles_w_0.bin", with_u16( valid, fixture.tiles_w, 0 ) );
     bad.emplace_back( "bad_tiles_h_0.bin", with_u16( valid, fixture.tiles_h, 0 ) );
     bad.emplace_back( "bad_id_count_0.bin", with_u16( valid, fixture.id_count, 0 ) );
@@ -394,10 +419,26 @@ std::vector<std::pair<std::string, std::vector<uint8_t>>> fixture_bad_bodies()
     // Out-of-range coordinates and indices, asserted by
     // mp_scene_decoder_rejects_out_of_range_indices.
     bad.emplace_back( "bad_id_idx_oob.bin",
-                      with_u16( valid, fixture.furniture_id_idx, 2 ) );
+                      with_u16( valid, fixture.furniture_id_idx, 4 ) );
     bad.emplace_back( "bad_tile_x_oob.bin", with_u16( valid, fixture.furniture_x, 2 ) );
     bad.emplace_back( "bad_creature_z_rel.bin",
                       with_u16( valid, fixture.creature_z_rel, 0xFFF5 ) );
+    // Worn entries are as strict as every other block: both indices must name
+    // real entries, the owner must be a non-marker avatar on its own level,
+    // and the declared count must fit the bytes left.
+    bad.emplace_back( "bad_worn_creature_idx.bin",
+                      with_u16( valid, fixture.worn_creature_idx, 1 ) );
+    bad.emplace_back( "bad_worn_id_idx.bin",
+                      with_u16( valid, fixture.worn_id_idx, 4 ) );
+    bad.emplace_back( "bad_worn_owner_nonavatar.bin",
+                      with_u16( valid, fixture.creature_id_idx, 1 ) );
+    bad.emplace_back( "bad_worn_owner_marker.bin",
+                      with_u8( valid, fixture.creature_flags, 0x05 ) );
+    // A non-marker body one level above is still not a valid equipment owner.
+    bad.emplace_back( "bad_worn_owner_zrel.bin",
+                      with_u16( valid, fixture.creature_z_rel, 1 ) );
+    bad.emplace_back( "bad_worn_truncated.bin",
+                      with_u16( valid, fixture.worn_count, 2 ) );
     return bad;
 }
 
@@ -446,6 +487,12 @@ TEST_CASE( "mp_scene_codec_round_trips_every_block", "[mp]" )
     REQUIRE( decoded.levels[0].creatures.size() == 2 );
     CHECK( decoded.levels[0].creatures[1].z_rel == 1 );
     CHECK( decoded.levels[0].creatures[1].flags == 0x04 );
+    // Equipment survives the wire and keeps its owner indices.
+    REQUIRE( decoded.levels[0].worn.size() == 3 );
+    CHECK( same( decoded.levels[0].worn[0], mp_scene_worn_item{ 0, 9 } ) );
+    CHECK( same( decoded.levels[0].worn[1], mp_scene_worn_item{ 0, 10 } ) );
+    CHECK( same( decoded.levels[0].worn[2], mp_scene_worn_item{ 0, 11 } ) );
+    CHECK( decoded.levels[1].worn.empty() );
 
     // The encoder, not the decoder, is what turns equal neighbouring cells
     // into one run. A scene whose terrain vector still holds two adjacent
@@ -495,10 +542,10 @@ TEST_CASE( "mp_scene_decoder_rejects_out_of_range_indices", "[mp]" )
     mp_scene dest = populated_destination();
     const std::vector<uint8_t> before = mp_scene_encode( dest );
 
-    // The fixture carries exactly two ids, so 2 == ids.size() is the first
+    // The fixture carries exactly four ids, so 4 == ids.size() is the first
     // out-of-range value.
     const std::vector<uint8_t> bad_id_idx =
-        with_u16( valid, fixture.furniture_id_idx, 2 );
+        with_u16( valid, fixture.furniture_id_idx, 4 );
     const std::vector<uint8_t> bad_x = with_u16( valid, fixture.furniture_x, 2 );
     const std::vector<uint8_t> bad_z = with_u16( valid, fixture.creature_z_rel, 0xFFF5 );
 
@@ -508,6 +555,72 @@ TEST_CASE( "mp_scene_decoder_rejects_out_of_range_indices", "[mp]" )
     CHECK( mp_scene_encode( dest ) == before );
 }
 
+// A two-player level whose worn section can be filled to either cap. Both
+// bodies are avatars on the player's own level; the second is a co-op slot.
+namespace
+{
+mp_scene two_player_worn_scene()
+{
+    mp_scene s;
+    s.tiles_w = 2;
+    s.tiles_h = 1;
+    s.ui_w = 2;
+    s.ui_h = 1;
+    s.ids = { "", "avatar", "longshirt", "pants" };
+    mp_scene_level level;
+    level.terrain = { { 2, 0, 0, 0 } };
+    level.creatures = { { 0, 0, 0, 1, 0, 0x1 }, { 1, 0, 0, 1, 0, 0x2 } };
+    s.levels = { level };
+    return s;
+}
+} // namespace
+
+TEST_CASE( "mp_scene_codec_accepts_two_capped_worn_owners", "[mp]" )
+{
+    mp_scene scene = two_player_worn_scene();
+    for( int i = 0; i < static_cast<int>( MP_SCENE_MAX_WORN_PER_CREATURE ); ++i ) {
+        scene.levels[0].worn.push_back( mp_scene_worn_item{ 0, 2 } );
+        scene.levels[0].worn.push_back( mp_scene_worn_item{ 1, 3 } );
+    }
+
+    mp_scene decoded;
+    REQUIRE( mp_scene_apply( decoded, mp_scene_encode( scene ) ) );
+    REQUIRE( decoded.levels.size() == 1 );
+    REQUIRE( decoded.levels[0].worn.size() ==
+             2 * static_cast<size_t>( MP_SCENE_MAX_WORN_PER_CREATURE ) );
+    CHECK( same_vec( decoded.levels[0].worn, scene.levels[0].worn, same ) );
+
+    // 33 entries on one owner is over the cap even when the section count
+    // itself is still small. The destination must not change.
+    mp_scene over = two_player_worn_scene();
+    for( int i = 0; i <= static_cast<int>( MP_SCENE_MAX_WORN_PER_CREATURE ); ++i ) {
+        over.levels[0].worn.push_back( mp_scene_worn_item{ 0, 2 } );
+    }
+    over.levels[0].worn.push_back( mp_scene_worn_item{ 1, 3 } );
+
+    mp_scene dest = populated_destination();
+    const std::vector<uint8_t> before = mp_scene_encode( dest );
+    CHECK_FALSE( mp_scene_apply( dest, mp_scene_encode( over ) ) );
+    CHECK( mp_scene_encode( dest ) == before );
+}
+
+TEST_CASE( "mp_scene_body_hash_covers_equipment", "[mp]" )
+{
+    mp_scene scene = two_player_worn_scene();
+    scene.levels[0].worn = { { 0, 2 } };
+    const uint64_t shirt_hash = mp_scene_body_hash( mp_scene_encode( scene ) );
+
+    // Same dictionary and same owner, different garment: only one wire field
+    // changes, so this pins the equipment section as part of the body hash.
+    scene.levels[0].worn = { { 0, 3 } };
+    const uint64_t pants_hash = mp_scene_body_hash( mp_scene_encode( scene ) );
+    CHECK( pants_hash != shirt_hash );
+
+    // And an unchanged outfit hashes identically.
+    scene.levels[0].worn = { { 0, 2 } };
+    CHECK( mp_scene_body_hash( mp_scene_encode( scene ) ) == shirt_hash );
+}
+
 TEST_CASE( "mp_codec_fixtures_export_when_requested", "[mp]" )
 {
     const std::optional<std::filesystem::path> dir = mp_fixture_dir();
@@ -515,6 +628,15 @@ TEST_CASE( "mp_codec_fixtures_export_when_requested", "[mp]" )
         return; // opt-in generator: a normal run stays silent
     }
     std::filesystem::create_directories( *dir );
+    // A renamed rejection case would otherwise leave an old body behind that
+    // the client still tests. The directory is test-owned and generated.
+    for( const std::filesystem::directory_entry &entry :
+         std::filesystem::directory_iterator( *dir ) ) {
+        const std::string name = entry.path().filename().string();
+        if( name.rfind( "bad_", 0 ) == 0 && entry.path().extension() == ".bin" ) {
+            std::filesystem::remove( entry.path() );
+        }
+    }
 
     // Sorted by name so manifest.json is byte-identical across runs.
     std::map<std::string, size_t> sizes;
@@ -528,6 +650,9 @@ TEST_CASE( "mp_codec_fixtures_export_when_requested", "[mp]" )
     mp_scene full_decoded;
     REQUIRE( mp_scene_apply( full_decoded, full_body ) );
     CHECK( full_decoded.levels.size() == 2 );
+    REQUIRE( full_decoded.levels[0].worn.size() == 3 );
+    CHECK( full_decoded.levels[0].worn[0].creature_idx == 0 );
+    CHECK( full_decoded.levels[0].worn[2].creature_idx == 0 );
     write( "scene_full.bin", full_body );
 
     const std::vector<uint8_t> minimal = mp_scene_encode( fixture_minimal_scene() );
@@ -542,6 +667,7 @@ TEST_CASE( "mp_codec_fixtures_export_when_requested", "[mp]" )
     REQUIRE( minimal_decoded.levels.size() == 1 );
     REQUIRE( minimal_decoded.levels[0].terrain.size() == 1 );
     CHECK( minimal_decoded.levels[0].terrain[0].repeat == 1 );
+    CHECK( minimal_decoded.levels[0].worn.empty() );
     write( "scene_minimal.bin", minimal );
 
     for( const std::pair<std::string, std::vector<uint8_t>> &entry :
@@ -634,7 +760,7 @@ TEST_CASE( "mp_scene_body_hash_ignores_the_frame_prefix", "[mp]" )
     CHECK( mp_scene_body_hash( body ) == expected );
 
     mp_scene reframed = scene;
-    reframed.body_version = 2;
+    reframed.body_version = 1;
     reframed.frame_seq = scene.frame_seq + 1;
     const std::vector<uint8_t> reframed_body = mp_scene_encode( reframed );
     REQUIRE( reframed_body.size() == body.size() );

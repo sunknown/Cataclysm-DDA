@@ -7,6 +7,7 @@
 #include <map>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -18,6 +19,7 @@
 #include "enums.h"
 #include "field.h"
 #include "game.h"
+#include "item.h"
 #include "level_cache.h"
 #include "lightmap.h"
 #include "map.h"
@@ -107,13 +109,10 @@ void append_run( mp_scene_level &level, uint16_t terrain_idx, uint8_t flags, uin
 constexpr uint8_t terrain_visible = 0x1;
 constexpr uint8_t terrain_memorized = 0x2;
 
-// Creature flags: the local avatar, another body (NPC or co-op slot), a
-// one-level-away hint with no body, and inclusion through an enchantment's
-// special vision rather than normal sight.
-constexpr uint8_t creature_is_you = 0x1;
-constexpr uint8_t creature_other_body = 0x2;
-constexpr uint8_t creature_marker_only = 0x4;
-constexpr uint8_t creature_special_vision = 0x8;
+// Creature flags live in mp_scene.h so the codec's worn-owner validation and
+// the builder cannot drift apart. The local avatar, another body (NPC or co-op
+// slot), a one-level-away hint with no body, and inclusion through an
+// enchantment's special vision rather than normal sight.
 
 // The dictionary id the client resolves to a mesh. The local avatar and co-op
 // slots share "avatar"; NPC classes fall back to a generic body when unset.
@@ -173,6 +172,28 @@ uint16_t vehicle_heading_65536( const vehicle &veh )
 {
     return static_cast<uint16_t>(
                std::lround( units::to_degrees( veh.face.dir() ) * 65536.0 / 360.0 ) & 0xFFFF );
+}
+
+// Worn storage is innermost-first; walking it backwards yields the outermost
+// garment first, the order in which the client layers sections. Every top-level
+// worn type id is eligible, including utility and integrated wear, because the
+// client decides what it can draw. Duplicates collapse before the per-body cap,
+// and the bounded set keeps the scan from growing past that cap.
+void append_worn_items( mp_scene_level &level, const uint16_t creature_idx,
+                        const Character &owner, scene_dictionary &dictionary )
+{
+    std::unordered_set<std::string> seen;
+    seen.reserve( MP_SCENE_MAX_WORN_PER_CREATURE );
+    uint16_t emitted = 0;
+    const int worn_count = static_cast<int>( owner.worn.size() );
+    for( int i = worn_count - 1; i >= 0 && emitted < MP_SCENE_MAX_WORN_PER_CREATURE; --i ) {
+        const std::string id = owner.worn.i_at( i ).typeId().str();
+        if( id.empty() || !seen.insert( id ).second ) {
+            continue;
+        }
+        level.worn.push_back( mp_scene_worn_item{ creature_idx, dictionary.add( id ) } );
+        ++emitted;
+    }
 }
 
 } // namespace
@@ -418,6 +439,9 @@ mp_scene mp_scene_build( const tripoint_bub_ms &view_centre, int tiles_w, int ti
     // outside all_creatures() and are sent unconditionally.
     if( !scene.levels.empty() ) {
         mp_scene_level &own_level = scene.levels.front();
+        // Player bodies in creature-index order, so the worn section follows
+        // the creature list it references. NPCs and monsters are never added.
+        std::vector<std::pair<uint16_t, const Character *>> worn_owners;
 
         // The wire cannot express a cell outside the rect, and the decoder
         // rejects one, so everything here is clipped to it. The avatar itself
@@ -443,15 +467,15 @@ mp_scene mp_scene_build( const tripoint_bub_ms &view_centre, int tiles_w, int ti
                 // Only the active avatar is in all_creatures(), so is_avatar()
                 // is exactly the frame's `you`.
                 if( critter.is_avatar() ) {
-                    flags = creature_is_you;
+                    flags = MP_SCENE_CREATURE_IS_YOU;
                 } else if( you.sees( here, critter ) ) {
-                    flags = critter.is_npc() ? creature_other_body : 0;
+                    flags = critter.is_npc() ? MP_SCENE_CREATURE_OTHER_BODY : 0;
                 } else if( you.sees_with_specials( critter ) ) {
                     // Seen only through an enchantment: the client needs to
                     // know so it can pick its special-vision presentation.
-                    flags = creature_special_vision;
+                    flags = MP_SCENE_CREATURE_SPECIAL_VISION;
                     if( critter.is_npc() ) {
-                        flags |= creature_other_body;
+                        flags |= MP_SCENE_CREATURE_OTHER_BODY;
                     }
                 } else {
                     continue;
@@ -467,9 +491,9 @@ mp_scene mp_scene_build( const tripoint_bub_ms &view_centre, int tiles_w, int ti
                 if( !here.valid_move( p, p + tripoint_rel_ms( 0, 0, -dz ), false, true ) ) {
                     continue;
                 }
-                flags = creature_marker_only;
+                flags = MP_SCENE_CREATURE_MARKER_ONLY;
                 if( critter.is_npc() ) {
-                    flags |= creature_other_body;
+                    flags |= MP_SCENE_CREATURE_OTHER_BODY;
                 }
             } else {
                 continue;
@@ -480,11 +504,16 @@ mp_scene mp_scene_build( const tripoint_bub_ms &view_centre, int tiles_w, int ti
             if( !rect_cell( p, x16, y16 ) ) {
                 continue;
             }
+            const uint16_t creature_idx =
+                static_cast<uint16_t>( own_level.creatures.size() );
             own_level.creatures.push_back( mp_scene_creature{
                 x16, y16, static_cast<int16_t>( dz ),
                 dictionary.add( creature_dictionary_id( critter ) ),
                 static_cast<uint8_t>( critter.get_size() ), flags
             } );
+            if( ( flags & MP_SCENE_CREATURE_IS_YOU ) != 0 ) {
+                worn_owners.emplace_back( creature_idx, &you );
+            }
         }
 
         // draw_ter() draws every co-op slot on the player's level without any
@@ -502,10 +531,18 @@ mp_scene mp_scene_build( const tripoint_bub_ms &view_centre, int tiles_w, int ti
             if( !rect_cell( p, x16, y16 ) ) {
                 continue;
             }
+            const uint16_t slot_idx = static_cast<uint16_t>( own_level.creatures.size() );
             own_level.creatures.push_back( mp_scene_creature{
                 x16, y16, 0, dictionary.add( "avatar" ),
-                static_cast<uint8_t>( slot->get_size() ), creature_other_body
+                static_cast<uint8_t>( slot->get_size() ), MP_SCENE_CREATURE_OTHER_BODY
             } );
+            worn_owners.emplace_back( slot_idx, slot );
+        }
+
+        // Equipment goes after the creature section it references. Both the
+        // local avatar and co-op slots carry it; the cap is per owner.
+        for( const std::pair<uint16_t, const Character *> &owner : worn_owners ) {
+            append_worn_items( own_level, owner.first, *owner.second, dictionary );
         }
     }
 

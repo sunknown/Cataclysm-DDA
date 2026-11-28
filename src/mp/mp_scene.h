@@ -11,10 +11,23 @@
 
 // Version of the scene body, the first byte on the wire. A bump may add
 // compression behind a flag; the decoder currently accepts exactly this value.
-constexpr uint8_t MP_SCENE_BODY_VERSION = 1;
+// Version 2 appends the per-level worn-item section after the creature list.
+constexpr uint8_t MP_SCENE_BODY_VERSION = 2;
 
 // The protocol carries at most ten encoded z-levels.
 constexpr int MP_SCENE_MAX_LEVELS = 10;
+
+// One player body may name at most this many distinct worn type ids. The
+// section count itself is per level, so two fully dressed players legitimately
+// send 64 entries; the cap is enforced per owning creature.
+constexpr uint16_t MP_SCENE_MAX_WORN_PER_CREATURE = 32;
+
+// Creature flags on the wire. Only a non-marker body on the player's own level
+// may own worn entries; in practice that is the local avatar and co-op slots.
+constexpr uint8_t MP_SCENE_CREATURE_IS_YOU = 0x1;
+constexpr uint8_t MP_SCENE_CREATURE_OTHER_BODY = 0x2;
+constexpr uint8_t MP_SCENE_CREATURE_MARKER_ONLY = 0x4;
+constexpr uint8_t MP_SCENE_CREATURE_SPECIAL_VISION = 0x8;
 
 // The mask count is one byte on the wire; a more fragmented list is truncated
 // by the encoder to its first entries in compressed order.
@@ -77,6 +90,16 @@ struct mp_scene_creature {
     uint8_t flags = 0;
 };
 
+// One worn type id owned by a creature on the same level. `creature_idx`
+// indexes that level's creature vector; only a body whose dictionary id is
+// "avatar", at z_rel 0 and without the marker flag, may own entries. `id_idx`
+// names the item type in the frame dictionary; duplicate type ids for one
+// owner are collapsed by the builder.
+struct mp_scene_worn_item {
+    uint16_t creature_idx = 0;
+    uint16_t id_idx = 0;
+};
+
 // One horizontal run of terrain cells. `repeat` counts cells; `flags` is bit0
 // visible and bit1 memorized; `lit` is a `lit_level` in 0..6.
 struct mp_scene_terrain_run {
@@ -99,6 +122,8 @@ struct mp_scene_level {
     std::vector<mp_scene_point_id_aux> constructions;
     std::vector<mp_scene_vpart> vparts;
     std::vector<mp_scene_creature> creatures;
+    // Player equipment for bodies in `creatures`, outermost item first.
+    std::vector<mp_scene_worn_item> worn;
 };
 
 // One full scene frame. Coordinates are map cells relative to the rect origin;

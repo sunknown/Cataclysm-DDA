@@ -33,6 +33,10 @@ struct mp_scene;
 //     u16 graffiti_count, per entry: u16 x, y, text_idx
 //     u16 creature_count, per entry: u16 x, y; i16 z_rel; u16 id_idx;
 //         u8 size_hint, flags
+//     u16 worn_count, per entry: u16 creature_idx, u16 id_idx
+//         (creature_idx indexes this level's creature list; the owner must be
+//          an "avatar" body at z_rel 0 without the marker flag, and at most
+//          MP_SCENE_MAX_WORN_PER_CREATURE entries may name one creature)
 //
 // The encoder merges neighbouring terrain runs that share terrain_idx, flags
 // and lit, and guarantees that ids[0] exists. The decoder does not expand runs:
@@ -50,7 +54,9 @@ std::vector<uint8_t> mp_scene_encode( const mp_scene &scene );
 // Replaces `target` with the decoded frame. Returns false and leaves `target`
 // byte-for-byte untouched when the body is malformed: truncated, longer than
 // declared, an unknown version, a zero-sized view or empty dictionary, a bad
-// count, an out-of-range coordinate or dictionary index, an invalid mask, or a
+// count, an out-of-range coordinate or dictionary index, an invalid mask, a
+// worn entry naming a bad creature or item, a non-avatar or marker-only worn
+// owner, more than MP_SCENE_MAX_WORN_PER_CREATURE entries for one owner, or a
 // level whose terrain runs do not cover every cell. This is the trust boundary
 // for data coming off the wire from a peer, and the strict reference for the
 // client's decoder.
