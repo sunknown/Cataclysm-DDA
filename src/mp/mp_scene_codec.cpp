@@ -116,6 +116,7 @@ constexpr size_t furniture_entry_bytes = 6;
 constexpr size_t aux_entry_bytes = 7;
 constexpr size_t vpart_entry_bytes = 11;
 constexpr size_t creature_entry_bytes = 10;
+constexpr size_t worn_entry_bytes = 4;
 constexpr size_t terrain_run_bytes = 6;
 
 bool read_point_ids( reader &r, std::vector<mp_scene_point_id> &out,
@@ -203,6 +204,40 @@ bool read_creatures( reader &r, std::vector<mp_scene_creature> &out,
         // The frame carries the player's level and nine levels below it; a
         // creature can also be a marker one level above the player.
         if( entry.z_rel < -MP_SCENE_MAX_LEVELS || entry.z_rel > 1 ) {
+            return false;
+        }
+        out.push_back( entry );
+    }
+    return true;
+}
+
+// The owner check is what keeps equipment off NPCs, monsters and above-level
+// markers: only the dictionary id "avatar" on the player's own level, without
+// the marker flag, can own worn entries. Each owner is capped independently,
+// so two fully dressed co-op players may fill a 64-entry section.
+bool read_worn( reader &r, std::vector<mp_scene_worn_item> &out,
+                const std::vector<mp_scene_creature> &creatures,
+                const std::vector<std::string> &ids )
+{
+    uint16_t count = 0;
+    if( !r.u16( count ) || r.remaining() < static_cast<size_t>( count ) * worn_entry_bytes ) {
+        return false;
+    }
+    std::vector<uint16_t> per_owner( creatures.size(), 0 );
+    for( uint16_t i = 0; i < count; ++i ) {
+        mp_scene_worn_item entry;
+        if( !r.u16( entry.creature_idx ) || !r.u16( entry.id_idx ) ) {
+            return false;
+        }
+        if( entry.creature_idx >= creatures.size() || entry.id_idx >= ids.size() ) {
+            return false;
+        }
+        const mp_scene_creature &owner = creatures[entry.creature_idx];
+        if( owner.z_rel != 0 || ( owner.flags & MP_SCENE_CREATURE_MARKER_ONLY ) != 0 ||
+            ids[owner.id_idx] != "avatar" ) {
+            return false;
+        }
+        if( ++per_owner[entry.creature_idx] > MP_SCENE_MAX_WORN_PER_CREATURE ) {
             return false;
         }
         out.push_back( entry );
@@ -361,6 +396,12 @@ std::vector<uint8_t> mp_scene_encode( const mp_scene &scene )
             put_u8( out, entry.size_hint );
             put_u8( out, entry.flags );
         }
+
+        put_u16( out, static_cast<uint16_t>( level.worn.size() ) );
+        for( const mp_scene_worn_item &entry : level.worn ) {
+            put_u16( out, entry.creature_idx );
+            put_u16( out, entry.id_idx );
+        }
     }
 
     return out;
@@ -497,7 +538,8 @@ bool mp_scene_apply( mp_scene &target, const std::vector<uint8_t> &body )
             !read_point_ids( r, level.traps, tiles_w, tiles_h, ids ) ||
             !read_point_ids_aux( r, level.constructions, tiles_w, tiles_h, ids ) ||
             !read_point_ids( r, level.graffiti, tiles_w, tiles_h, ids ) ||
-            !read_creatures( r, level.creatures, tiles_w, tiles_h, ids ) ) {
+            !read_creatures( r, level.creatures, tiles_w, tiles_h, ids ) ||
+            !read_worn( r, level.worn, level.creatures, scene.ids ) ) {
             return false;
         }
 

@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -21,6 +22,7 @@
 #include "game.h"
 #include "game_test_helper.h"
 #include "item.h"
+#include "item_factory.h"
 #include "level_cache.h"
 #include "lightmap.h"
 #include "map.h"
@@ -30,6 +32,7 @@
 #include "monster.h"
 #include "mp/mp_context.h"
 #include "mp/mp_scene.h"
+#include "mp/mp_scene_codec.h"
 #include "npc.h"
 #include "player_helpers.h"
 #include "trap.h"
@@ -46,6 +49,10 @@ static const efftype_id effect_boomered( "boomered" );
 static const itype_id itype_2x4( "2x4" );
 static const itype_id itype_rock( "rock" );
 static const itype_id itype_stick( "stick" );
+static const itype_id itype_longshirt( "longshirt" );
+static const itype_id itype_pants( "pants" );
+static const itype_id itype_hat_ball( "hat_ball" );
+static const itype_id itype_socks( "socks" );
 static const vproto_id vehicle_prototype_test_shopping_cart( "test_shopping_cart" );
 
 // A world with a cleared map, one avatar and no creatures. The active context
@@ -970,6 +977,157 @@ TEST_CASE( "mp_scene_build_sends_coop_slots_unconditionally", "[mp]" )
         CHECK( entry.z_rel == 0 );
         CHECK( ( entry.flags & 0x1 ) == 0x1 );
     }
+}
+
+TEST_CASE( "mp_scene_build_sends_worn_items_for_avatar_bodies", "[mp]" )
+{
+    restore_active_state restore;
+    stand_on_a_cleared_map();
+    map &here = get_map();
+    avatar &you = get_avatar_legacy();
+    set_time_to_day();
+
+    on_out_of_scope restore_slots( []() {
+        game_test_helper::reset_player_slots();
+        mp_sync_context_count();
+    } );
+
+    you.clear_worn();
+    REQUIRE( you.wear_item( item( itype_longshirt ), false ).has_value() );
+    REQUIRE( you.wear_item( item( itype_pants ), false ).has_value() );
+    // A legacy outfit can hold the same type twice; the wire must deduplicate.
+    you.worn.insert_item_at_index( item( itype_pants ), 0 );
+    REQUIRE( you.worn.size() == 3 );
+
+    const tripoint_bub_ms base = you.pos_bub();
+    avatar &partner = g->add_player_slot();
+    mp_sync_context_count();
+    partner.set_body();
+    partner.setID( g->assign_npc_id() );
+    partner.clear_worn();
+    REQUIRE( partner.wear_item( item( itype_socks ), false ).has_value() );
+    partner.setpos( here, base + tripoint_rel_ms( 8, 0, 0 ), false );
+
+    // An NPC wearing clothes is still a body, never an equipment owner.
+    npc &wanderer = spawn_npc( ( base + tripoint_rel_ms( 3, 0, 0 ) ).xy(), "test_talker" );
+    wanderer.set_body();
+    wanderer.setpos( here, base + tripoint_rel_ms( 3, 0, 0 ), false );
+    wanderer.clear_worn();
+    REQUIRE( wanderer.wear_item( item( itype_hat_ball ), false ).has_value() );
+
+    here.build_map_cache( base.z() );
+    refresh_visibility( you.posz() );
+
+    const mp_scene scene = mp_scene_build( base, 21, 21, 1 );
+    REQUIRE( scene.levels.size() == 1 );
+    const mp_scene_level &level = scene.levels[0];
+
+    const auto body_at = [&]( int x, int y ) -> std::optional<uint16_t> {
+        for( size_t i = 0; i < level.creatures.size(); ++i ) {
+            if( level.creatures[i].x == x && level.creatures[i].y == y ) {
+                return static_cast<uint16_t>( i );
+            }
+        }
+        return std::nullopt;
+    };
+
+    const std::optional<uint16_t> avatar_idx = body_at( 10, 10 );
+    const std::optional<uint16_t> partner_idx = body_at( 18, 10 );
+    const std::optional<uint16_t> npc_idx = body_at( 13, 10 );
+    REQUIRE( avatar_idx.has_value() );
+    REQUIRE( partner_idx.has_value() );
+    REQUIRE( npc_idx.has_value() );
+
+    const auto wire_ids = [&]( uint16_t owner ) {
+        std::vector<std::string> ids;
+        for( const mp_scene_worn_item &entry : level.worn ) {
+            if( entry.creature_idx == owner ) {
+                ids.push_back( id_at( scene, entry.id_idx ) );
+            }
+        }
+        return ids;
+    };
+
+    // Expected local order is the engine's innermost-first list walked
+    // backwards with duplicate type ids collapsed.
+    std::vector<std::string> expected_local;
+    std::set<std::string> seen;
+    for( int i = static_cast<int>( you.worn.size() ) - 1; i >= 0; --i ) {
+        const std::string id = you.worn.i_at( i ).typeId().str();
+        if( seen.insert( id ).second ) {
+            expected_local.push_back( id );
+        }
+    }
+    CHECK( wire_ids( *avatar_idx ) == expected_local );
+    CHECK( wire_ids( *avatar_idx ).size() == 2 );
+    CHECK( wire_ids( *partner_idx ) == std::vector<std::string>{ "socks" } );
+    CHECK( wire_ids( *npc_idx ).empty() );
+
+    // Every wire entry names a valid, non-marker avatar body on this level.
+    for( const mp_scene_worn_item &entry : level.worn ) {
+        REQUIRE( entry.creature_idx < level.creatures.size() );
+        REQUIRE( entry.id_idx < scene.ids.size() );
+        const mp_scene_creature &owner = level.creatures[entry.creature_idx];
+        CHECK( owner.z_rel == 0 );
+        CHECK( ( owner.flags & 0x4 ) == 0 );
+        CHECK( id_at( scene, owner.id_idx ) == "avatar" );
+    }
+
+    // The send-side gate hashes the body, so changing clothes must change the
+    // hash even though the frame sequence is the same.
+    const uint64_t clothed_hash = mp_scene_body_hash( mp_scene_encode( scene ) );
+    you.clear_worn();
+    REQUIRE( you.wear_item( item( itype_hat_ball ), false ).has_value() );
+    const mp_scene redressed = mp_scene_build( base, 21, 21, 1 );
+    CHECK( mp_scene_body_hash( mp_scene_encode( redressed ) ) != clothed_hash );
+}
+
+TEST_CASE( "mp_scene_build_caps_worn_entries_per_creature", "[mp]" )
+{
+    restore_active_state restore;
+    stand_on_a_cleared_map();
+    avatar &you = get_avatar_legacy();
+    set_time_to_day();
+
+    you.clear_worn();
+    REQUIRE( you.wear_item( item( itype_longshirt ), false ).has_value() );
+
+    // More distinct type ids than one owner may send. Direct insertion keeps
+    // this independent of layering conflicts; the wire only names type ids.
+    std::vector<itype_id> candidates;
+    for( const itype *type : item_controller->all() ) {
+        if( !type->id.is_null() && type->id.is_valid() && type->id != itype_longshirt ) {
+            candidates.push_back( type->id );
+        }
+    }
+    std::sort( candidates.begin(), candidates.end() );
+    REQUIRE( candidates.size() >= 40 );
+    for( size_t i = 0; i < 40; ++i ) {
+        you.worn.insert_item_at_index( item( candidates[i] ), 0 );
+    }
+
+    const mp_scene scene = mp_scene_build( you.pos_bub(), 11, 11, 1 );
+    REQUIRE( scene.levels.size() == 1 );
+    const mp_scene_level &level = scene.levels[0];
+
+    uint16_t owner_idx = 0xFFFF;
+    for( size_t i = 0; i < level.creatures.size(); ++i ) {
+        if( ( level.creatures[i].flags & 0x1 ) != 0 ) {
+            owner_idx = static_cast<uint16_t>( i );
+        }
+    }
+    REQUIRE( owner_idx != 0xFFFF );
+
+    std::set<std::string> distinct;
+    size_t count = 0;
+    for( const mp_scene_worn_item &entry : level.worn ) {
+        CHECK( entry.creature_idx == owner_idx );
+        REQUIRE( entry.id_idx < scene.ids.size() );
+        distinct.insert( id_at( scene, entry.id_idx ) );
+        ++count;
+    }
+    CHECK( count == MP_SCENE_MAX_WORN_PER_CREATURE );
+    CHECK( distinct.size() == MP_SCENE_MAX_WORN_PER_CREATURE );
 }
 
 #endif // MP_SERVER
