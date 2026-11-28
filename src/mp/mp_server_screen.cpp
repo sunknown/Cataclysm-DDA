@@ -11,6 +11,7 @@
 #include "avatar.h"
 #include "cached_options.h"
 #include "game.h"
+#include "input_context.h"
 #include "map.h"
 #include "mp/mp_context.h"
 #include "mp/mp_describe.h"
@@ -19,6 +20,7 @@
 #include "mp/mp_scene_codec.h"
 #include "mp/mp_sched.h"
 #include "mp/mp_screen_codec.h"
+#include "ui_manager.h"
 #include "mp/mp_session.h"
 #include "mp/mp_session_ui.h"
 #include "mp/mp_log.h"
@@ -181,6 +183,56 @@ void mp_server_flush_screen()
         t->send( mp_wrap( mp_msg_kind::control,
                           std::vector<uint8_t>( json.begin(), json.end() ) ) );
         s->cursor_changed = false;
+    }
+
+    {
+        // The seat's input context, for a pad's menu emulation and keyboard.
+        // ui_stack_size() reads the stack of the seat that is drawing, since
+        // mp_context points ui_manager at it for this seat's turn. Before the
+        // seat is in the game there is no game-screen adaptor underneath, so a
+        // join, language or creation screen counts one, not two: the stack
+        // test said "map" on the very screens a new player must navigate.
+        const bool ui_menu = !mp_session_ui_active( *s ) || ui_adaptor::ui_stack_size() > 1;
+        const bool ui_text = ui_manager::ui_text_entry_active();
+        if( s->ui_menu_sent < 0 || ( s->ui_menu_sent != 0 ) != ui_menu ||
+            s->ui_text_sent < 0 || ( s->ui_text_sent != 0 ) != ui_text ) {
+            mp_control msg;
+            msg.kind = mp_control_kind::ui;
+            msg.ui.menu = ui_menu;
+            msg.ui.text = ui_text;
+            const std::string json = mp_control_to_json( msg );
+            t->send( mp_wrap( mp_msg_kind::control,
+                              std::vector<uint8_t>( json.begin(), json.end() ) ) );
+            s->ui_menu_sent = ui_menu ? 1 : 0;
+            s->ui_text_sent = ui_text ? 1 : 0;
+        }
+    }
+
+    if( input_context::has_wheel_labels() ) {
+        // The ring labels of the context that last handled input. A copy, so a
+        // context cannot die under the flush; hashed because a full body costs
+        // more to send than to compare.
+        const std::vector<std::string> &labels = input_context::last_wheel_labels();
+        uint64_t hash = 1469598103934665603ull;
+        for( const std::string &label : labels ) {
+            for( const char c : label ) {
+                hash ^= static_cast<uint8_t>( c );
+                hash *= 1099511628211ull;
+            }
+            hash ^= 0xFFu;
+            hash *= 1099511628211ull;
+        }
+        if( !s->wheel_sent_once || hash != s->wheel_hash ) {
+            mp_control msg;
+            msg.kind = mp_control_kind::wheel;
+            msg.wheel.l.assign( labels.begin(), labels.begin() + 8 );
+            msg.wheel.r.assign( labels.begin() + 8, labels.end() );
+            const std::string json = mp_control_to_json( msg );
+            t->send( mp_wrap( mp_msg_kind::control,
+                              std::vector<uint8_t>( json.begin(), json.end() ) ) );
+            s->wheel_sent_once = true;
+            s->wheel_hash = hash;
+        }
     }
 
     if( ( s->caps & MP_CAP_LOG ) != 0 ) {

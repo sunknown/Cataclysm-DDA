@@ -320,6 +320,26 @@ void set_active_stack( ui_stack_t *stack );
 void activate_world_stack();
 /** Get the active stack. Never null. Used by tests to restore it on scope exit. */
 ui_stack_t *get_active_stack();
+/**
+ * True while a modal text or amount prompt owns the keyboard. The MP server
+ * forwards it to the client, so a pad types instead of walking while the game
+ * waits for letters.
+ */
+bool ui_text_entry_active();
+/**
+ * Marks a modal prompt for its lifetime; one instance at the top of
+ * string_input_popup::query_string. Nested prompts are counted.
+ */
+class ui_text_entry_guard
+{
+    public:
+        ui_text_entry_guard();
+        ~ui_text_entry_guard();
+        ui_text_entry_guard( const ui_text_entry_guard & ) = delete;
+        ui_text_entry_guard &operator=( const ui_text_entry_guard & ) = delete;
+        ui_text_entry_guard( ui_text_entry_guard && ) = delete;
+        ui_text_entry_guard &operator=( ui_text_entry_guard && ) = delete;
+};
 void reset();
 } // namespace ui_manager
 

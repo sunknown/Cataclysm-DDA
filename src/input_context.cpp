@@ -482,8 +482,38 @@ const std::string &input_context::handle_input()
     return handle_input( timeout );
 }
 
+namespace
+{
+// Thread-local for the same reason as the text-entry flag: labels belong to
+// the seat whose thread handled the input.
+thread_local std::vector<std::string> wheel_label_cache( 16, "None" );
+thread_local bool wheel_label_cache_ready = false;
+} // namespace
+
+const std::vector<std::string> &input_context::last_wheel_labels()
+{
+    return wheel_label_cache;
+}
+
+bool input_context::has_wheel_labels()
+{
+    return wheel_label_cache_ready;
+}
+
 const std::string &input_context::handle_input( const int timeout )
 {
+    // Refresh the pad's ring labels for this context: the MP server forwards
+    // them so the ring names what this menu will actually do. Sixteen lookups
+    // per input event is cheaper than caching around a pointer that can dangle.
+    for( int i = 0; i < 16; ++i ) {
+        const std::string action =
+            input_to_action( input_event( 256 + 64 + i, input_event_t::gamepad ) );
+        const std::string name = get_action_name( action );
+        wheel_label_cache[i] = ( action == "ERROR" || name == "ERROR" || name.empty() )
+                               ? "None" : name;
+    }
+    wheel_label_cache_ready = true;
+
     const int old_timeout = inp_mngr.get_timeout();
     if( timeout >= 0 ) {
         inp_mngr.set_timeout( timeout );

@@ -383,6 +383,9 @@ std::optional<int64_t> string_input_popup::query_int64_t( const bool loop, const
 
 const std::string &string_input_popup::query_string( const bool loop, const bool draw_only )
 {
+    // Alive for the whole modal loop, including every blocking input wait, so
+    // the server can tell a pad to type rather than walk.
+    const ui_manager::ui_text_entry_guard text_entry_guard;
     if( !custom_window && !w_full ) {
         create_window();
         _position = -1;

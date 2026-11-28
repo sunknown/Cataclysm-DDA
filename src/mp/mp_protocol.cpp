@@ -101,6 +101,10 @@ const char *kind_to_string( const mp_control_kind kind )
             return "inventory_detail_reply";
         case mp_control_kind::inventory_result:
             return "inventory_result";
+        case mp_control_kind::ui:
+            return "ui";
+        case mp_control_kind::wheel:
+            return "wheel";
     }
     return "bye";
 }
@@ -135,6 +139,10 @@ bool string_to_kind( const std::string &text, mp_control_kind &out )
         out = mp_control_kind::plan_pass;
     } else if( text == "party" ) {
         out = mp_control_kind::party;
+    } else if( text == "ui" ) {
+        out = mp_control_kind::ui;
+    } else if( text == "wheel" ) {
+        out = mp_control_kind::wheel;
     } else if( text == "phase" ) {
         out = mp_control_kind::phase;
     } else if( text == "inventory_open" ) {
@@ -262,11 +270,24 @@ bool read_event( const JsonObject &obj, input_event &ev )
     return true;
 }
 
+// Writes a member that is a plain array of strings; the pad's ring labels are
+// the only such control message.
+void write_string_array( JsonOut &jo, const char *const member,
+                         const std::vector<std::string> &values )
+{
+    jo.member( member );
+    jo.start_array();
+    for( const std::string &value : values ) {
+        jo.write( value );
+    }
+    jo.end_array();
+}
+
 // Writes a `lines` member: a nested array of {t,c} runs. The log snapshot and
 // the describe answer share the run shape because the client draws both with
 // the same palette and wrapping rules.
 void write_lines( JsonOut &jo, const char *const member,
-                      const std::vector<mp_log_line> &lines )
+                  const std::vector<mp_log_line> &lines )
 {
     jo.member( member );
     jo.start_array();
@@ -940,6 +961,14 @@ std::string mp_control_to_json( const mp_control &msg )
         case mp_control_kind::inventory_result:
             write_result( jo, msg.inventory_result );
             break;
+        case mp_control_kind::ui:
+            jo.member( "menu", msg.ui.menu );
+            jo.member( "text", msg.ui.text );
+            break;
+        case mp_control_kind::wheel:
+            write_string_array( jo, "l", msg.wheel.l );
+            write_string_array( jo, "r", msg.wheel.r );
+            break;
     }
     jo.end_object();
     return stream.str();
@@ -1144,6 +1173,23 @@ bool mp_control_from_json( const std::string &text, mp_control &out )
                 }
                 break;
             }
+            case mp_control_kind::ui:
+                if( !obj.has_member( "menu" ) || !obj.has_member( "text" ) ) {
+                    return false;
+                }
+                msg.ui.menu = obj.get_bool( "menu" );
+                msg.ui.text = obj.get_bool( "text" );
+                break;
+            case mp_control_kind::wheel:
+                if( !obj.has_member( "l" ) || !obj.has_member( "r" ) ) {
+                    return false;
+                }
+                msg.wheel.l = obj.get_string_array( "l" );
+                msg.wheel.r = obj.get_string_array( "r" );
+                if( msg.wheel.l.size() != 8 || msg.wheel.r.size() != 8 ) {
+                    return false;
+                }
+                break;
             case mp_control_kind::phase:
                 msg.phase = static_cast<uint8_t>(
                                 std::clamp( obj.get_int( "phase" ), 0, 255 ) );
