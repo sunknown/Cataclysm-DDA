@@ -29,6 +29,7 @@
 #include "map.h"
 #include "messages.h"
 #include "mod_manager.h"
+#include "output.h"
 #include "path_info.h"
 #include "popup.h"
 #include "string_formatter.h"
@@ -441,14 +442,17 @@ namespace
 // stays valid text rather than splitting a codepoint.
 std::string inventory_text( const std::string &text, const size_t limit )
 {
-    if( text.size() <= limit ) {
-        return text;
+    // Native drawing does not interpret CDDA color tags. Strip them before
+    // truncating so a cut cannot split a tag; the wire is plain text.
+    const std::string plain = remove_color_tags( text );
+    if( plain.size() <= limit ) {
+        return plain;
     }
     size_t cut = limit;
-    while( cut > 0 && ( static_cast<unsigned char>( text[cut] ) & 0xC0 ) == 0x80 ) {
+    while( cut > 0 && ( static_cast<unsigned char>( plain[cut] ) & 0xC0 ) == 0x80 ) {
         --cut;
     }
-    return text.substr( 0, cut );
+    return plain.substr( 0, cut );
 }
 
 mp_inventory_action inventory_action_of( const aim_action_entry &entry )

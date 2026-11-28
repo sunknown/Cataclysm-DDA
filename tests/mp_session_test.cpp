@@ -4059,6 +4059,8 @@ TEST_CASE( "mp_item_plan_snapshot_is_sent_without_baton", "[mp][inventory]" )
     bool has_waiting = false;
     bool has_active = false;
     for( const mp_inventory_item &row : snap.items ) {
+        CHECK( row.name.find( "<color" ) == std::string::npos );
+        CHECK( row.name.find( "</color>" ) == std::string::npos );
         if( row.uid == waiting_uid ) {
             has_waiting = true;
             CHECK( row.area == "inventory" );
