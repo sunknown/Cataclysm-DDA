@@ -902,6 +902,43 @@ TEST_CASE( "aim_action_vehicle_destination_requires_space", "[aim][action]" )
     CHECK( u.amount_of( itype_test_rock ) == 1 );
 }
 
+TEST_CASE( "aim_action_text_vehicle_destination_keeps_working", "[aim][action]" )
+{
+    avatar &u = aim_setup();
+    map &here = get_map();
+    const tripoint_bub_ms pos = u.pos_bub();
+    vehicle *veh = here.add_vehicle( vehicle_prototype_none, pos, 0_degrees, 0,
+                                     veh_spawn_status::UNDAMAGED );
+    REQUIRE( veh != nullptr );
+    REQUIRE( veh->install_part( here, point_rel_ms::zero, vpart_frame ) >= 0 );
+    REQUIRE( veh->install_part( here, point_rel_ms::zero, vpart_cargo_bag ) >= 0 );
+    here.rebuild_vehicle_level_caches();
+    REQUIRE( here.veh_at( pos ).cargo() );
+
+    item_location rock = u.i_add( item( itype_test_rock ) );
+    REQUIRE( rock );
+    aim_action_request req;
+    req.action = aim_action_kind::transfer;
+    req.item = rock->uid().get_value();
+    req.source = aim_inventory_ref();
+    req.destination = aim_ref( AIM_CENTER, pos );
+    req.destination.in_vehicle = true;
+    req.destination.vehicle_part = -1;
+    req.quantity = 1;
+
+    // The text AIM leaves the part unnamed and the insert actor picks the cargo
+    // there; a plan must name a part.
+    ret_val<void> interactive = aim_action_validate( u, req, true );
+    INFO( interactive.str() );
+    CHECK( interactive.success() );
+
+    ret_val<void> plan = aim_action_validate( u, req );
+    CHECK_FALSE( plan.success() );
+
+    CHECK( rock );
+    CHECK( u.amount_of( itype_test_rock ) == 1 );
+}
+
 TEST_CASE( "aim_action_favorite_ground_transfer_requires_choice", "[aim][action]" )
 {
     avatar &u = aim_setup();

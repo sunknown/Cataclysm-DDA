@@ -97,7 +97,7 @@ static ret_val<void> aim_validate_spill( const item &it, bool spill_contents, bo
 
 static ret_val<void> aim_validate_destination( Character &who, item_location &target,
         const aim_area_ref &source, const aim_area_ref &destination, int quantity,
-        bool move_as_much )
+        bool move_as_much, bool interactive )
 {
     const item &it = *target;
 
@@ -169,8 +169,14 @@ static ret_val<void> aim_validate_destination( Character &who, item_location &ta
         if( !vp ) {
             return aim_fail( _( "The vehicle is no longer there." ) );
         }
-        if( destination.vehicle_part < 0 ||
-            destination.vehicle_part >= vp->vehicle().part_count() ) {
+        if( destination.vehicle_part < 0 ) {
+            // The text AIM names the tile, not the part: it leaves the part at
+            // -1 and the insert actor picks veh_at(pos).cargo() itself. A plan
+            // always names a part.
+            return interactive ? ret_val<void>::make_success() :
+                   aim_fail( _( "The vehicle part is no longer there." ) );
+        }
+        if( destination.vehicle_part >= vp->vehicle().part_count() ) {
             return aim_fail( _( "The vehicle part is no longer there." ) );
         }
         // The move-items actor has no part argument: put_into_vehicle_or_drop()
@@ -696,7 +702,7 @@ ret_val<void> aim_action_validate( Character &who, const aim_action_request &req
     }
 
     return aim_validate_destination( who, target, req.source, req.destination, quantity,
-                                     req.choices.move_as_much );
+                                     req.choices.move_as_much, interactive );
 }
 
 static bool aim_spill_for_action( Character &who, item_location &target, std::string &error )
