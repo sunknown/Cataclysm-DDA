@@ -4153,6 +4153,110 @@ TEST_CASE( "mp_inventory_detail_answers_a_vanished_item", "[mp][inventory]" )
     CHECK( detail.info.find( "no longer" ) != std::string::npos );
 }
 
+// Two clients, one native plan: the seat that plans a pickup sees its step go
+// active and then done across round snapshots, the waiting seat's party shows
+// the item plan, and the rock ends in the planner's inventory. Nothing here
+// opens a server menu or asks a question.
+TEST_CASE( "two_clients_native_aim_plan_continues_across_rounds", "[mp][inventory]" )
+{
+    restore_active_state restore;
+    mp_session_harness harness( 2 );
+    prepare_two_seat_round( harness, 100 );
+    // The helper's turns can leave a seat active; a seat other than the active
+    // one holds another seat's data until the world phase swaps it back.
+    mp_activate_world();
+    harness.set_client_caps( 1, MP_CAP_INVENTORY );
+
+    avatar &planner = g->player_at( 1 );
+    // A cleared character has no pocket volume, and a pickup with nowhere to
+    // put the rock is correctly skipped. The native screen's transfer names the
+    // inventory; a worn backpack is what makes that destination real.
+    REQUIRE( planner.wear_item( item( itype_backpack ), false ).has_value() );
+    REQUIRE( planner.can_stash( item( itype_id( "test_rock" ) ) ) );
+    const tripoint_bub_ms tile = planner.pos_bub() + tripoint_rel_ms::east;
+    const std::string source_area = session_map_id( tile );
+    item &ground = get_map().add_item_or_charges( tile, item( itype_id( "test_rock" ) ) );
+    const int64_t uid = ground.uid().get_value();
+    REQUIRE( get_map().i_at( tile ).size() == 1 );
+
+    // The wire step a native screen builds for "pick this up": the ground tile
+    // is the explicit source, the seat's inventory the destination.
+    mp_inventory_step step;
+    step.step_id = 1;
+    step.action = "transfer";
+    step.item_uid = uid;
+    step.source = source_area;
+    step.destination = "inventory";
+    step.quantity = 1;
+    step.label = "TEST rock";
+    harness.send_inventory_plan( 1, { step } );
+    harness.send_inventory_open( 1 );
+    harness.send_inventory_start( 1 );
+
+    // The start control makes the queue this seat's round intent, and the
+    // drain broadcasts it. The round cannot close while the other seat has not
+    // answered, so nothing resolves over these turns: B's party panel is where
+    // the native item plan shows up for the second client.
+    bool other_seat_saw_the_plan = false;
+    for( int turn = 0; turn < 10 && !other_seat_saw_the_plan; ++turn ) {
+        REQUIRE( harness.run_until( []() {
+            return true;
+        }, 1 ) );
+        mp_party_msg party;
+        while( harness.wait_party( 0, 200, party ) ) {
+            for( const mp_party_seat &seat : party.seats ) {
+                other_seat_saw_the_plan = other_seat_saw_the_plan ||
+                                          ( seat.slot == 1 &&
+                                            seat.plan == mp_plan_kind::items );
+            }
+        }
+    }
+    CHECK( other_seat_saw_the_plan );
+
+    // A pass covers the whole tick; the test closes one tick per turn.
+    bool saw_active = false;
+    bool saw_done = false;
+    mp_inventory_snapshot last;
+    uint32_t pass_seq = 2;
+    for( int turn = 0; turn < 30 && !saw_done; ++turn ) {
+        harness.send_plan( 0, pass_seq++, mp_plan_kind::pass, 0, 0 );
+        REQUIRE( harness.run_until( []() {
+            return true;
+        }, 1 ) );
+
+        mp_inventory_snapshot snap;
+        while( harness.wait_inventory_snapshot( 1, 100, snap ) ) {
+            last = snap;
+            if( snap.plan.size() == 1 && snap.plan[0].step_id == 1 ) {
+                saw_active = saw_active || snap.plan[0].status == "active";
+                saw_done = saw_done || snap.plan[0].status == "done";
+            }
+        }
+    }
+
+    CHECK( saw_active );
+    CHECK( saw_done );
+    REQUIRE( last.plan.size() == 1 );
+    CHECK( last.plan[0].status == "done" );
+    CHECK( last.plan[0].item_uid == uid );
+
+    // The rock really moved: the tile is empty, the planner carries it, and
+    // the snapshot puts the row in a carried area rather than the ground tile.
+    mp_activate_world();
+    CHECK( get_map().i_at( tile ).empty() );
+    CHECK( planner.amount_of( itype_id( "test_rock" ) ) == 1 );
+    // A pickup copies the map item into a pocket, and an item copy takes a new
+    // UID, so the carried row is the same type in a carried area rather than
+    // the plan's original UID.
+    bool carried = false;
+    for( const mp_inventory_item &row : last.items ) {
+        if( row.type == "test_rock" && row.area != source_area ) {
+            carried = true;
+        }
+    }
+    CHECK( carried );
+}
+
 TEST_CASE( "mp_item_plan_skip_sends_inventory_result", "[mp][inventory]" )
 {
     restore_active_state restore;
