@@ -22,6 +22,7 @@ class uistatedata;
 class zone_manager;
 struct advanced_inv_save_state;
 struct character_creator_uistate;
+struct inventory_ui_defaults;
 namespace auto_pickup
 {
 class player_settings;
@@ -108,6 +109,11 @@ struct player_context {
     // before `aim` so it outlives the menus that read it during teardown.
     std::unique_ptr<uistatedata> ui_state_ptr; // NOLINT(cata-serialize)
 
+    // This seat's inventory/pickup selector display modes. They share
+    // uistate.json with the state above but live outside uistatedata so this
+    // header keeps its light forward declarations.
+    std::unique_ptr<inventory_ui_defaults> inventory_defaults_ptr; // NOLINT(cata-serialize)
+
     // This seat's AIM pane state (selected areas, active pane, filters). It
     // used to be one uistate field for the whole process, so a second seat's
     // AIM reopened with the first seat's panes. Created on first access and
@@ -180,6 +186,9 @@ struct player_context {
     // This seat's UI state, created on first use.
     uistatedata &ui_state();
 
+    // This seat's inventory/pickup selector display modes, created on first use.
+    inventory_ui_defaults &inventory_defaults();
+
     // Drops this seat's UI state. A new character or a different person taking
     // the seat must not inherit the previous occupant's history or filters.
     void reset_ui_state();
@@ -251,6 +260,15 @@ advanced_inv_save_state &mp_active_transfer_save();
 // active seat's. Requires g->contexts[slot]; does not touch the active avatar,
 // context or ui stack.
 advanced_inv_save_state &mp_context_transfer_save( size_t slot );
+
+// The active seat's inventory/pickup selector display modes; slot 0 during the
+// world phase, like mp_active_uistate().
+inventory_ui_defaults &mp_active_inventory_defaults();
+
+// A specific seat's selector display modes, created on first use. Requires
+// g->contexts[slot]; never activates the seat.
+inventory_ui_defaults &mp_context_inventory_defaults( size_t slot );
+
 void mp_set_active_context( player_context *ctx ); // nullptr = reset; reading asserts
 
 void mp_apply_viewport_params( const player_context &ctx );

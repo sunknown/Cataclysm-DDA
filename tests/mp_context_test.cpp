@@ -8,6 +8,7 @@
 #include "cata_scope_helpers.h"
 #include "game.h"
 #include "game_test_helper.h"
+#include "inventory_ui.h"
 #include "json.h"
 #include "json_loader.h"
 #include "live_view.h"
@@ -863,4 +864,16 @@ TEST_CASE( "each_seat_has_its_own_uistate", "[mp][uistate]" )
     a.reset_ui_state();
     CHECK( a.ui_state().gethistory( "item_filter" ).empty() );
     CHECK( a.ui_state().distraction_noise );
+}
+
+TEST_CASE( "each_seat_has_its_own_inventory_defaults", "[mp][uistate]" )
+{
+    player_context a;
+    player_context b;
+    a.inventory_defaults().inventory_sel.uimode = inventory_selector::uimode::hierarchy;
+    CHECK( b.inventory_defaults().inventory_sel.uimode ==
+           inventory_selector::uimode::categories );
+    a.reset_ui_state();
+    CHECK( a.inventory_defaults().inventory_sel.uimode ==
+           inventory_selector::uimode::categories );
 }

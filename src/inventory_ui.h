@@ -1383,6 +1383,17 @@ struct inventory_selector_save_state {
         void serialize( JsonOut &json ) const;
         void deserialize( JsonObject const &jo );
 };
+
+struct inventory_ui_defaults {
+    inventory_selector_save_state inventory_sel{
+        inventory_selector::uimode::categories };
+    inventory_selector_save_state inventory_ui{
+        inventory_selector::uimode::categories };
+    inventory_selector_save_state pickup_sel{
+        inventory_selector::uimode::categories };
+    inventory_selector_save_state pickup_ui{
+        inventory_selector::uimode::hierarchy };
+};
 extern inventory_selector_save_state inventory_ui_default_state;
 extern inventory_selector_save_state pickup_sel_default_state;
 extern inventory_selector_save_state pickup_ui_default_state;

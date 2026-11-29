@@ -13,6 +13,7 @@
 #include "game.h"
 #include "game_constants.h"
 #include "game_ui.h"
+#include "inventory_ui.h" // inventory_ui_defaults, for inventory_defaults()
 #include "live_view.h"
 #include "map.h"
 #include "memorial_logger.h"
@@ -87,9 +88,18 @@ uistatedata &player_context::ui_state()
     return *ui_state_ptr;
 }
 
+inventory_ui_defaults &player_context::inventory_defaults()
+{
+    if( !inventory_defaults_ptr ) {
+        inventory_defaults_ptr = std::make_unique<inventory_ui_defaults>();
+    }
+    return *inventory_defaults_ptr;
+}
+
 void player_context::reset_ui_state()
 {
     ui_state_ptr.reset();
+    inventory_defaults_ptr.reset();
 }
 
 uistatedata &mp_active_uistate()
@@ -101,6 +111,17 @@ uistatedata &mp_context_uistate( const size_t slot )
 {
     cata_assert( slot < g->contexts.size() );
     return g->contexts[ slot ].ui_state();
+}
+
+inventory_ui_defaults &mp_active_inventory_defaults()
+{
+    return mp_active_context().inventory_defaults();
+}
+
+inventory_ui_defaults &mp_context_inventory_defaults( const size_t slot )
+{
+    cata_assert( slot < g->contexts.size() );
+    return g->contexts[ slot ].inventory_defaults();
 }
 
 // The five below are the per-seat counterparts of what used to be process-wide
