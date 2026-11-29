@@ -1368,6 +1368,7 @@ TEST_CASE( "a_reconnected_seat_does_not_keep_the_old_terminals_mouse_hint", "[mp
     const point on_map( getbegx( terrain ) + getmaxx( terrain ) / 2,
                         getbegy( terrain ) + getmaxy( terrain ) / 2 );
     const std::string save_id = g->player_at( 1 ).get_save_id();
+    mp_context_uistate( 1 ).gethistory( "item_filter" ) = { "keep" };
 
     // Player 1 leaves the hint up on the input wait, then their terminal dies.
     harness.mouse_move( 1, on_map );
@@ -1388,6 +1389,7 @@ TEST_CASE( "a_reconnected_seat_does_not_keep_the_old_terminals_mouse_hint", "[mp
     // the baton for a queued key, so the fresh wire needs one (a free zoom,
     // which opens no menu) before it draws at all.
     REQUIRE( harness.reconnect_client( 1, save_id ) );
+    CHECK( mp_context_uistate( 1 ).gethistory( "item_filter" ).back() == "keep" );
     CHECK( g->contexts[1].liveview == nullptr );
     harness.press( 1, 'z' );
     REQUIRE( harness.run_until( [&]() {
@@ -1565,6 +1567,7 @@ TEST_CASE( "a_death_opens_a_replacement_instead_of_ending_the_session", "[mp]" )
     CAPTURE( victim );
     mp_session_harness harness( 2 );
     const tripoint_bub_ms corpse = g->player_at( victim ).pos_bub();
+    mp_context_uistate( victim ).gethistory( "item_filter" ) = { "old" };
 
     g->player_at( victim ).set_part_hp_cur( bodypart_id( "torso" ), 0 );
     harness.run_until( []() {
@@ -1588,6 +1591,7 @@ TEST_CASE( "a_death_opens_a_replacement_instead_of_ending_the_session", "[mp]" )
                !g->player_at( victim ).is_dead_state();
     }, 60 ) );
     CHECK( g->player_at( victim ).pos_bub() != corpse );
+    CHECK( mp_context_uistate( victim ).gethistory( "item_filter" ).empty() );
     // A placed replacement is a fresh character: the seat's corpse fact must
     // not make its next death skip the corpse.
     CHECK_FALSE( mp_player_corpse_placed( victim ) );
@@ -1732,6 +1736,7 @@ TEST_CASE( "a_new_client_can_take_a_dead_disconnected_seat", "[mp]" )
 {
     restore_active_state restore;
     mp_session_harness harness( 2 );
+    mp_context_uistate( 1 ).gethistory( "item_filter" ) = { "old" };
     harness.drop_client( 1 );
     g->player_at( 1 ).set_part_hp_cur( bodypart_id( "torso" ), 0 );
     harness.run_until( []() {
@@ -1749,6 +1754,7 @@ TEST_CASE( "a_new_client_can_take_a_dead_disconnected_seat", "[mp]" )
         return !mp_player_needs_replacement( 1 ) &&
                !g->player_at( 1 ).is_dead_state();
     }, 60 ) );
+    CHECK( mp_context_uistate( 1 ).gethistory( "item_filter" ).empty() );
 
     // The newcomer is a client like any other: on the wire, off the
     // disconnected list, alive, and holding its own character card.

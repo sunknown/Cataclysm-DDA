@@ -1185,6 +1185,11 @@ void mp_run_replacement_menu( const size_t slot )
         // refusal text do not carry over, and its pool starts clean. The seat
         // keeps its identity (slot, transport, context); only the round state
         // and the pool belong to the character.
+        // A replacement is a new character: the dead character's history,
+        // filters and display modes are not the replacement's.
+        if( slot < g->contexts.size() ) {
+            g->contexts[slot].reset_ui_state();
+        }
         mp_plan_reset_seat( slot );
         mp_seed_session_moves( slot, /*is_new=*/true );
         // The new character is at the keyboard by construction: the away flag
@@ -1349,6 +1354,11 @@ bool mp_server_accept_new_client( std::unique_ptr<mp_session> session, std::stri
         // newcomer's: all three are dropped with the seat's disconnected state,
         // exactly as a reconnect does.
         reset_seat_for_new_client( *free_seat );
+        // A different person takes this seat; the previous occupant's UI state
+        // is not theirs.
+        if( *free_seat < g->contexts.size() ) {
+            g->contexts[*free_seat].reset_ui_state();
+        }
         // A different person sits here now, so this is not a reconnect: name
         // the newcomer, not the dead character it replaced. The replacement
         // menu sends the new character card once the newcomer has chosen.
