@@ -32,6 +32,8 @@ player_context::player_context() = default;
 
 player_context::~player_context()
 {
+    player_context *const previous_ctx = mp_active_context_ptr();
+    mp_set_active_context( this );
     // The retained AIM, the popups and the overmap each raised a ui_adaptor,
     // and ~ui_adaptor asserts it dies under the stack it registered in.
     // Destruction can run under any stack -- g.reset() at shutdown, a local
@@ -53,6 +55,11 @@ player_context::~player_context()
         ui_manager::activate_world_stack();
     } else {
         ui_manager::set_active_stack( previous );
+    }
+    if( previous_ctx == this ) {
+        mp_set_active_context( nullptr );
+    } else {
+        mp_set_active_context( previous_ctx );
     }
 }
 
