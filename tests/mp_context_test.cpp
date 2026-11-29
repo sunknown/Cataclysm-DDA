@@ -219,6 +219,10 @@ TEST_CASE( "uistate_json_holds_slot_zero_history_and_modes", "[mp][uistate]" )
     mp_context_inventory_defaults( 1 ).inventory_sel.uimode =
         inventory_selector::uimode::categories;
 
+    // Slot 0 must be written while another seat holds the baton; otherwise a
+    // regression to the active seat would pass this test.
+    mp_activate_player( 1 );
+
     std::ostringstream out;
     {
         JsonOut jsout( out );
@@ -244,6 +248,8 @@ TEST_CASE( "uistate_json_holds_slot_zero_history_and_modes", "[mp][uistate]" )
 
     seat0.gethistory( "item_filter" ).clear();
     seat1.gethistory( "item_filter" ).clear();
+    mp_context_inventory_defaults( 0 ).inventory_sel.uimode =
+        inventory_selector::uimode::categories;
     mp_activate_player( 0 );
     game_test_helper::reset_player_slots();
     mp_sync_context_count();

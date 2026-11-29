@@ -774,6 +774,9 @@ TEST_CASE( "two_players_have_their_own_filter_history", "[mp][uistate]" )
     }, 200 ) );
     harness.press( 0, KEY_ESCAPE );
     REQUIRE( harness.run_until( [&]() { return g->contexts[0].aim == nullptr; }, 200 ) );
+
+    mp_context_uistate( 0 ).gethistory( "item_filter" ).clear();
+    mp_context_uistate( 1 ).gethistory( "item_filter" ).clear();
 }
 
 TEST_CASE( "two_players_have_their_own_overmap_toggles", "[mp][uistate]" )
@@ -797,6 +800,7 @@ TEST_CASE( "two_players_have_their_own_overmap_toggles", "[mp][uistate]" )
     CHECK( mp_context_uistate( 0 ).overmap_show_hordes == !before );
     CHECK( mp_context_uistate( 1 ).overmap_show_hordes == before );
 
+    mp_context_uistate( 0 ).overmap_show_hordes = before;
     harness.press( 0, KEY_ESCAPE );
     harness.press( 1, KEY_ESCAPE );
     harness.run_until( []() { return false; }, 5 );
