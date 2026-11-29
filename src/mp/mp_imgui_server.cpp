@@ -7,9 +7,11 @@
 #include <vector>
 
 #include "catacharset.h"
+#include "cata_imgui.h"
 #include "mp/mp_cell.h"
 #include "mp/mp_server_mask.h"
 #include "mp/mp_server_screen.h"
+#include "ui_manager.h"
 #include <imtui/imtui.h>
 
 namespace
@@ -106,6 +108,35 @@ void mp_imgui_draw_screen()
             }
         }
         mp_server_blit_row( 0, y, row );
+    }
+}
+
+void mp_imgui_deliver_input( const input_event &ev )
+{
+    if( !imclient || ev.type == input_event_t::timeout ) {
+        return;
+    }
+    const bool text = ui_manager::ui_text_entry_active();
+    // A text prompt takes its focus and its characters from ImGui frames, not
+    // from the input event: a character waits in ImGui's queue until the next
+    // frame, and SetKeyboardFocusHere() only activates the field on the frame
+    // after it was requested. The scheduler hands a seat the baton only for a
+    // real event, so the prompt's own timeout never comes back and no frame
+    // would run between the keystrokes -- the field stayed empty and every
+    // character typed before the next event was dropped. Draw now, on the
+    // thread that holds the baton.
+    //
+    // The focus frame comes first, before the first character is fed: ImGui
+    // drains its character queue at the end of every frame, so a character
+    // whose frame is also the focus frame is cleared before the field is
+    // active and would be lost. Outside a text prompt the game redraws after
+    // handle_input() on its own, so nothing extra runs.
+    if( text && !ImGui::GetIO().WantTextInput ) {
+        ui_manager::redraw_invalidated();
+    }
+    imclient->process_cata_input( ev );
+    if( text ) {
+        ui_manager::redraw_invalidated();
     }
 }
 

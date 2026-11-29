@@ -4,7 +4,13 @@
 
 #include <string>
 
+#include "cached_options.h"
+#include "cata_imgui.h"
+#include "cata_scope_helpers.h"
 #include "cursesdef.h"
+#include "imgui/imgui.h"
+#include "imgui/imgui_internal.h"
+#include "input_popup.h"
 #include "mp/mp_cell.h"
 #include "mp/mp_context.h"
 #include "mp/mp_imgui_server.h"
@@ -12,6 +18,7 @@
 #include "mp/mp_server_screen.h"
 #include "output.h"
 #include "point.h"
+#include "ui_manager.h"
 
 // mp_server_reset_for_test() resets the screen module, which also resets the
 // input module, and that now clears the active player context's input_queue.
@@ -102,6 +109,45 @@ TEST_CASE( "an_imgui_frame_larger_than_the_terminal_is_clipped_not_overrun", "[m
     CHECK( mp_server_grid().at( 19, 4 ).ch == "Q" );
     CHECK( mp_server_grid().width() == 20 );
     CHECK( mp_server_grid().height() == 5 );
+}
+
+TEST_CASE( "typed_text_reaches_an_imgui_text_prompt", "[mp]" )
+{
+    mp_set_active_context( &test_input_ctx );
+    test_input_ctx.input_queue.clear();
+    mp_server_reset_for_test();
+    mp_server_set_terminal_size( 80, 24 );
+
+    // The popup draws into the grid through a ui_adaptor; the redraw path is
+    // the one the game uses, and the test binary turns it off by default.
+    restore_on_out_of_scope restore_test_mode( test_mode );
+    test_mode = false;
+    ui_manager::activate_world_stack();
+    if( !imclient ) {
+        imclient = std::make_unique<cataimgui::client>();
+    }
+
+    // Outside a text prompt nothing is fed to imgui by the input wait, so the
+    // scope here is also what tells the tap that a frame is needed.
+    string_input_popup_imgui popup( 30 );
+    ui_manager::ui_text_entry_guard typing;
+    // The first frame only asks ImGui to focus the field; focus applies on the
+    // frame after it, which is exactly the frame a keystroke must produce.
+    ui_manager::redraw_invalidated();
+
+    for( const char typed : std::string( "abaya" ) ) {
+        input_event ev( typed, input_event_t::keyboard_char );
+        ev.text = std::string( 1, typed );
+        mp_imgui_deliver_input( ev );
+    }
+
+    CHECK( ImGui::GetIO().WantTextInput );
+    // The field is the only thing the player sees typed text in, and it must
+    // hold every character, not all but the last one: reading its ImGui buffer
+    // is the same text the filter would apply.
+    ImGuiInputTextState *field = ImGui::GetInputTextState( ImGui::GetActiveID() );
+    REQUIRE( field != nullptr );
+    CHECK( std::string( field->GetText() ) == "abaya" );
 }
 
 #endif // MP_SERVER

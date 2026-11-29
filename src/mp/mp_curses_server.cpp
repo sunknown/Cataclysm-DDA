@@ -21,6 +21,7 @@
 #include "map.h"
 #include "mp/mp_cell.h"
 #include "mp/mp_context.h"
+#include "mp/mp_imgui_server.h"
 #include "mp/mp_sched.h"
 #include "mp/mp_session.h"
 #include "mp/mp_server_input.h"
@@ -374,13 +375,9 @@ input_event input_manager::get_input_event( const keyboard_mode /*mode*/ )
         // before the game consumes it; the MP server owns a grid instead of a
         // terminal and had no such path, so an imgui text field (the uilist
         // filter, "How many?", every name prompt) never saw a character and
-        // could only be closed. Feed the event here, on the thread that holds
-        // the baton and owns the imgui context, skipping timeouts. Key events
-        // and characters are both carried; imgui ignores them when no field
-        // wants text.
-        if( imclient && ev.type != input_event_t::timeout ) {
-            imclient->process_cata_input( ev );
-        }
+        // could only be closed. mp_imgui_deliver_input() feeds the event and
+        // draws the frame a text prompt needs to consume it.
+        mp_imgui_deliver_input( ev );
         return ev;
     }
 }
