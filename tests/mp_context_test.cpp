@@ -200,6 +200,53 @@ TEST_CASE( "aim_transfer_state_is_per_seat", "[mp][menu]" )
     mp_sync_context_count();
 }
 
+TEST_CASE( "uistate_json_holds_slot_zero_history_and_modes", "[mp][uistate]" )
+{
+    restore_active_state restore;
+    mp_ensure_player_context();
+    game_test_helper::reset_player_slots();
+    mp_sync_context_count();
+    g->add_player_slot().set_body();
+    mp_sync_context_count();
+    REQUIRE( g->contexts.size() == 2 );
+
+    uistatedata &seat0 = mp_context_uistate( 0 );
+    uistatedata &seat1 = mp_context_uistate( 1 );
+    seat0.gethistory( "item_filter" ) = { "zero" };
+    seat1.gethistory( "item_filter" ) = { "one" };
+    mp_context_inventory_defaults( 0 ).inventory_sel.uimode =
+        inventory_selector::uimode::hierarchy;
+    mp_context_inventory_defaults( 1 ).inventory_sel.uimode =
+        inventory_selector::uimode::categories;
+
+    std::ostringstream out;
+    {
+        JsonOut jsout( out );
+        mp_context_uistate( 0 ).serialize( jsout );
+    }
+    const JsonObject jo = json_loader::from_string( out.str() ).get_object();
+    const JsonObject history = jo.get_object( "input_history" );
+    REQUIRE( history.has_array( "item_filter" ) );
+    CHECK( history.get_array( "item_filter" ).get_string( 0 ) == "zero" );
+    CHECK( jo.get_object( "inventory_sel_default_state" ).get_int( "uimode" ) ==
+           static_cast<int>( inventory_selector::uimode::hierarchy ) );
+
+    seat0.gethistory( "item_filter" ).clear();
+    mp_context_inventory_defaults( 0 ).inventory_sel.uimode =
+        inventory_selector::uimode::categories;
+    mp_context_uistate( 0 ).deserialize( jo );
+    CHECK( seat0.gethistory( "item_filter" ).back() == "zero" );
+    CHECK( mp_context_inventory_defaults( 0 ).inventory_sel.uimode ==
+           inventory_selector::uimode::hierarchy );
+    CHECK( seat1.gethistory( "item_filter" ).back() == "one" );
+    CHECK( mp_context_inventory_defaults( 1 ).inventory_sel.uimode ==
+           inventory_selector::uimode::categories );
+
+    mp_activate_player( 0 );
+    game_test_helper::reset_player_slots();
+    mp_sync_context_count();
+}
+
 namespace {
 
 // The save state exactly as uistate.json writes its transfer_save_* members,
