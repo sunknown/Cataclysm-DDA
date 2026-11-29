@@ -708,18 +708,22 @@ TEST_CASE( "two_players_have_their_own_filter_history", "[mp][uistate]" )
 {
     restore_active_state restore;
     mp_session_harness harness( 2 );
+    reset_seat_menu_state( 0 );
+    reset_seat_menu_state( 1 );
+    mp_context_uistate( 0 ).gethistory( "item_filter" ).clear();
+    mp_context_uistate( 1 ).gethistory( "item_filter" ).clear();
     g->player_at( 0 ).set_moves( 100 );
     g->player_at( 1 ).set_moves( 100 );
 
     open_aim( harness, 0 );
     harness.press( 0, 'f' );
     REQUIRE( harness.run_until( [&]() {
-        return mp_grid_contains( harness.screen( 0 ), "shirt" );
+        return mp_grid_contains( harness.screen( 0 ), "The default is to search" );
     }, 200 ) );
     queue_input_text( 0, "qqq" );
     harness.press( 0, '\n' );
     REQUIRE( harness.run_until( [&]() {
-        return !mp_grid_contains( harness.screen( 0 ), "shirt" );
+        return !mp_grid_contains( harness.screen( 0 ), "The default is to search" );
     }, 200 ) );
 
     // The menu must have written the seat's object, not the global.
@@ -731,14 +735,14 @@ TEST_CASE( "two_players_have_their_own_filter_history", "[mp][uistate]" )
     open_aim( harness, 1 );
     harness.press( 1, 'f' );
     REQUIRE( harness.run_until( [&]() {
-        return mp_grid_contains( harness.screen( 1 ), "shirt" );
+        return mp_grid_contains( harness.screen( 1 ), "The default is to search" );
     }, 200 ) );
     harness.press( 1, KEY_UP );
     harness.run_until( []() { return false; }, 5 );
     CHECK_FALSE( mp_grid_contains( harness.screen( 1 ), "qqq" ) );
     harness.press( 1, KEY_ESCAPE );
     REQUIRE( harness.run_until( [&]() {
-        return !mp_grid_contains( harness.screen( 1 ), "shirt" );
+        return !mp_grid_contains( harness.screen( 1 ), "The default is to search" );
     }, 200 ) );
     harness.press( 1, KEY_ESCAPE );
     REQUIRE( harness.run_until( [&]() { return g->contexts[1].aim == nullptr; }, 200 ) );
@@ -749,7 +753,7 @@ TEST_CASE( "two_players_have_their_own_filter_history", "[mp][uistate]" )
     harness.run_until( []() { return false; }, 5 );
     harness.press( 0, 'f' );
     REQUIRE( harness.run_until( [&]() {
-        return mp_grid_contains( harness.screen( 0 ), "shirt" );
+        return mp_grid_contains( harness.screen( 0 ), "The default is to search" );
     }, 200 ) );
     harness.press( 1, 'i' );
     REQUIRE( harness.run_until( [&]() {
@@ -766,7 +770,7 @@ TEST_CASE( "two_players_have_their_own_filter_history", "[mp][uistate]" )
 
     harness.press( 0, KEY_ESCAPE );
     REQUIRE( harness.run_until( [&]() {
-        return !mp_grid_contains( harness.screen( 0 ), "shirt" );
+        return !mp_grid_contains( harness.screen( 0 ), "The default is to search" );
     }, 200 ) );
     harness.press( 0, KEY_ESCAPE );
     REQUIRE( harness.run_until( [&]() { return g->contexts[0].aim == nullptr; }, 200 ) );

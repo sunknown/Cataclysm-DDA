@@ -242,6 +242,8 @@ TEST_CASE( "uistate_json_holds_slot_zero_history_and_modes", "[mp][uistate]" )
     CHECK( mp_context_inventory_defaults( 1 ).inventory_sel.uimode ==
            inventory_selector::uimode::categories );
 
+    seat0.gethistory( "item_filter" ).clear();
+    seat1.gethistory( "item_filter" ).clear();
     mp_activate_player( 0 );
     game_test_helper::reset_player_slots();
     mp_sync_context_count();
