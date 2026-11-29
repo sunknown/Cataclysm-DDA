@@ -597,6 +597,12 @@ bool mp_action_is_free( const action_id act )
         case ACTION_TOGGLE_PANEL_ADM:
         case ACTION_TOGGLE_SAFEMODE:
         case ACTION_TOGGLE_AUTOSAFE:
+        // Debug tools: like the menus above, F10 opens the debug menu and F11
+        // toggles the debug display; neither spends time or changes the world.
+        // Without them the in-game acceptance pass can neither spawn a test
+        // item nor turn on debug mode from the map during planning.
+        case ACTION_DEBUG:
+        case ACTION_TOGGLE_DEBUG_MODE:
         // The escape hatch itself, and leaving.
         case ACTION_COOP_HURRY:
         case ACTION_COOP_AWAY:

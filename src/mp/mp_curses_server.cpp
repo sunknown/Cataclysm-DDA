@@ -370,6 +370,17 @@ input_event input_manager::get_input_event( const keyboard_mode /*mode*/ )
             // on until the player pressed a key.
             continue;
         }
+        // The ncurses and SDL backends feed every key into the imgui client
+        // before the game consumes it; the MP server owns a grid instead of a
+        // terminal and had no such path, so an imgui text field (the uilist
+        // filter, "How many?", every name prompt) never saw a character and
+        // could only be closed. Feed the event here, on the thread that holds
+        // the baton and owns the imgui context, skipping timeouts. Key events
+        // and characters are both carried; imgui ignores them when no field
+        // wants text.
+        if( imclient && ev.type != input_event_t::timeout ) {
+            imclient->process_cata_input( ev );
+        }
         return ev;
     }
 }

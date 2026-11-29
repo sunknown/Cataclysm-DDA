@@ -798,6 +798,15 @@ void cataimgui::client::process_cata_input( const input_event &event )
         int code = event.get_first_input();
         ImGuiIO &io = ImGui::GetIO();
         io.AddKeyEvent( cata_key_to_imgui( code ), true );
+        // ImGui text fields (the uilist filter, "How many?", name prompts) take
+        // their characters only from AddInputCharactersUTF8; key events alone
+        // leave the field empty. The MP client sends the typed text with the
+        // char event, so feed it here. Control characters stay out: they are
+        // prompt actions (TEXT.CONFIRM/TEXT.QUIT) handled by the game context.
+        if( event.type == input_event_t::keyboard_char && !event.text.empty() &&
+            static_cast<unsigned char>( event.text.front() ) >= 0x20 ) {
+            io.AddInputCharactersUTF8( event.text.c_str() );
+        }
         cata_input_trail.push_back( code );
     }
 }
