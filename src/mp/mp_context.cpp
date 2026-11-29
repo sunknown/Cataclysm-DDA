@@ -79,6 +79,30 @@ character_creator_uistate &player_context::creator_state()
     return *creator_state_ptr;
 }
 
+uistatedata &player_context::ui_state()
+{
+    if( !ui_state_ptr ) {
+        ui_state_ptr = std::make_unique<uistatedata>();
+    }
+    return *ui_state_ptr;
+}
+
+void player_context::reset_ui_state()
+{
+    ui_state_ptr.reset();
+}
+
+uistatedata &mp_active_uistate()
+{
+    return mp_active_context().ui_state();
+}
+
+uistatedata &mp_context_uistate( const size_t slot )
+{
+    cata_assert( slot < g->contexts.size() );
+    return g->contexts[ slot ].ui_state();
+}
+
 // The five below are the per-seat counterparts of what used to be process-wide
 // singletons (see the comment on the members in mp_context.h). They are
 // out-of-line because the complete definitions of those types are not in the

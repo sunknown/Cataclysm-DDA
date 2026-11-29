@@ -851,3 +851,16 @@ TEST_CASE( "shrinking_contexts_drops_each_contexts_overmap_adaptor", "[mp]" )
     CHECK( ui_manager::get_active_stack() != nullptr );
     CHECK( ui_manager::get_active_stack() != dead );
 }
+
+TEST_CASE( "each_seat_has_its_own_uistate", "[mp][uistate]" )
+{
+    player_context a;
+    player_context b;
+    a.ui_state().gethistory( "item_filter" ) = { "a" };
+    CHECK( b.ui_state().gethistory( "item_filter" ).empty() );
+    a.ui_state().distraction_noise = false;
+    CHECK( b.ui_state().distraction_noise );
+    a.reset_ui_state();
+    CHECK( a.ui_state().gethistory( "item_filter" ).empty() );
+    CHECK( a.ui_state().distraction_noise );
+}

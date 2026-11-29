@@ -18,6 +18,7 @@ class live_view;
 class memorial_logger;
 class safemode;
 class static_popup;
+class uistatedata;
 class zone_manager;
 struct advanced_inv_save_state;
 struct character_creator_uistate;
@@ -101,6 +102,12 @@ struct player_context {
     // cursor and map. Access through mp_active_overmap_view() below.
     overmap_view_state overmap_view; // NOLINT(cata-serialize)
 
+    // This seat's UI state. One process-wide object used to leak a seat's
+    // history, filters, tabs, toggles and recipe sets into the other seat.
+    // Created on first use; never replaced while the context lives. Declared
+    // before `aim` so it outlives the menus that read it during teardown.
+    std::unique_ptr<uistatedata> ui_state_ptr; // NOLINT(cata-serialize)
+
     // This seat's AIM pane state (selected areas, active pane, filters). It
     // used to be one uistate field for the whole process, so a second seat's
     // AIM reopened with the first seat's panes. Created on first access and
@@ -169,6 +176,13 @@ struct player_context {
 
     // The creator state of this player, created on first use.
     character_creator_uistate &creator_state();
+
+    // This seat's UI state, created on first use.
+    uistatedata &ui_state();
+
+    // Drops this seat's UI state. A new character or a different person taking
+    // the seat must not inherit the previous occupant's history or filters.
+    void reset_ui_state();
 
     // Drops this seat's mouse-view hint under the stack it registered in, then
     // puts the caller's stack back. The seat handover paths call this: the hint

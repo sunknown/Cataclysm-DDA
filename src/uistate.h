@@ -2,6 +2,7 @@
 #ifndef CATA_SRC_UISTATE_H
 #define CATA_SRC_UISTATE_H
 
+#include <cstddef>
 #include <list>
 #include <map>
 #include <optional>
@@ -315,6 +316,16 @@ class uistatedata
         void serialize( JsonOut &json ) const;
         void deserialize( const JsonObject &jo );
 };
+
+// The active seat's UI state. The active context is slot 0 during the world
+// phase, so world-phase code (save, autosave, scene building) reads slot 0's.
+// Asserts an active context, like mp_active_context().
+uistatedata &mp_active_uistate();
+
+// A specific seat's UI state, created on first use. Requires g->contexts[slot];
+// does not activate the seat or touch the active avatar.
+uistatedata &mp_context_uistate( size_t slot );
+
 extern uistatedata uistate;
 
 #endif // CATA_SRC_UISTATE_H
