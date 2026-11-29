@@ -499,14 +499,14 @@ std::map<distraction_type, std::string> player_activity::get_distractions() cons
     if( moves_left <= 0 ) {
         return res;
     }
-    if( uistate.distraction_hostile_close &&
+    if( mp_active_uistate().distraction_hostile_close &&
         !is_distraction_ignored( distraction_type::hostile_spotted_near ) ) {
         if( Creature *hostile_critter = g->is_hostile_very_close( true ) ) {
             res.emplace( distraction_type::hostile_spotted_near,
                          string_format( _( "The %s is dangerously close!" ), hostile_critter->get_name() ) );
         }
     }
-    if( uistate.distraction_dangerous_field &&
+    if( mp_active_uistate().distraction_dangerous_field &&
         !is_distraction_ignored( distraction_type::dangerous_field ) ) {
         if( field_entry *field = g->is_in_dangerous_field() ) {
             res.emplace( distraction_type::dangerous_field,
@@ -514,7 +514,7 @@ std::map<distraction_type, std::string> player_activity::get_distractions() cons
         }
     }
     avatar &u = get_avatar();
-    if( uistate.distraction_hunger && !is_distraction_ignored( distraction_type::hunger ) ) {
+    if( mp_active_uistate().distraction_hunger && !is_distraction_ignored( distraction_type::hunger ) ) {
         // Starvation value of 5300 equates to about 5kCal.
         if( calendar::once_every( 2_hours ) &&
             u.get_hunger() >= 300 &&
@@ -522,12 +522,12 @@ std::map<distraction_type, std::string> player_activity::get_distractions() cons
             res.emplace( distraction_type::hunger, _( "You are at risk of starving!" ) );
         }
     }
-    if( uistate.distraction_thirst && !is_distraction_ignored( distraction_type::thirst ) ) {
+    if( mp_active_uistate().distraction_thirst && !is_distraction_ignored( distraction_type::thirst ) ) {
         if( u.get_thirst() > 520 ) {
             res.emplace( distraction_type::thirst, _( "You are dangerously dehydrated!" ) );
         }
     }
-    if( uistate.distraction_temperature && !is_distraction_ignored( distraction_type::temperature ) ) {
+    if( mp_active_uistate().distraction_temperature && !is_distraction_ignored( distraction_type::temperature ) ) {
         for( const bodypart_id &bp : u.get_all_body_parts() ) {
             const units::temperature bp_temp = u.get_part_temp_cur( bp );
             if( bp_temp > BODYTEMP_VERY_HOT ) {

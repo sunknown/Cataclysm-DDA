@@ -340,25 +340,20 @@ std::string enum_to_string<inventory_selector::uimode>( inventory_selector::uimo
 }
 } // namespace io
 
-static inventory_selector_save_state inventory_sel_default_state{ inventory_selector::uimode::categories };
-inventory_selector_save_state inventory_ui_default_state{ inventory_selector::uimode::categories };
-inventory_selector_save_state pickup_sel_default_state{ inventory_selector::uimode::categories };
-inventory_selector_save_state pickup_ui_default_state{ inventory_selector::uimode::hierarchy };
-
-void save_inv_state( JsonOut &json )
+void save_inv_state( JsonOut &json, const inventory_ui_defaults &state )
 {
-    json.member( "inventory_sel_default_state", inventory_sel_default_state );
-    json.member( "inventory_ui_state", inventory_ui_default_state );
-    json.member( "pickup_sel_state", pickup_sel_default_state );
-    json.member( "pickup_ui_state", pickup_ui_default_state );
+    json.member( "inventory_sel_default_state", state.inventory_sel );
+    json.member( "inventory_ui_state", state.inventory_ui );
+    json.member( "pickup_sel_state", state.pickup_sel );
+    json.member( "pickup_ui_state", state.pickup_ui );
 }
 
-void load_inv_state( const JsonObject &jo )
+void load_inv_state( const JsonObject &jo, inventory_ui_defaults &state )
 {
-    jo.read( "inventory_sel_default_state", inventory_sel_default_state );
-    jo.read( "inventory_ui_state", inventory_ui_default_state );
-    jo.read( "pickup_sel_state", pickup_sel_default_state );
-    jo.read( "pickup_ui_state", pickup_ui_default_state );
+    jo.read( "inventory_sel_default_state", state.inventory_sel );
+    jo.read( "inventory_ui_state", state.inventory_ui );
+    jo.read( "pickup_sel_state", state.pickup_sel );
+    jo.read( "pickup_ui_state", state.pickup_ui );
 }
 
 void uistatedata::serialize( JsonOut &json ) const
@@ -367,7 +362,7 @@ void uistatedata::serialize( JsonOut &json ) const
     json.start_object();
 
     mp_context_transfer_save( 0 ).serialize( json, "transfer_save_" );
-    save_inv_state( json );
+    save_inv_state( json, mp_context_inventory_defaults( 0 ) );
 
     /**** if you want to save whatever so it's whatever when the game is started next, declare here and.... ****/
     // non array stuffs
@@ -468,7 +463,7 @@ void uistatedata::deserialize( const JsonObject &jo )
     jo.allow_omitted_members();
 
     mp_context_transfer_save( 0 ).deserialize( jo, "transfer_save_" );
-    load_inv_state( jo );
+    load_inv_state( jo, mp_context_inventory_defaults( 0 ) );
     // the rest
     jo.read( "ags_pay_gas_selected_pump", ags_pay_gas_selected_pump );
     jo.read( "adv_inv_container_location", adv_inv_container_location );
@@ -686,7 +681,7 @@ const item_category *inventory_entry::get_category_ptr() const
 inventory_column::inventory_column( const inventory_selector_preset &preset ) :
     preset( preset )
 {
-    hide_entries_override = uistate.hide_entries_override;
+    hide_entries_override = mp_active_uistate().hide_entries_override;
     cells.resize( preset.get_cells_count() );
 }
 
@@ -2633,7 +2628,7 @@ void inventory_selector::prepare_layout( size_t client_width, size_t client_heig
 void inventory_selector::reassign_custom_invlets()
 {
     if( invlet_type_ == SELECTOR_INVLET_DEFAULT || invlet_type_ == SELECTOR_INVLET_NUMERIC ) {
-        bool use_num_invlet = uistate.numpad_navigation ? false : use_invlet;
+        bool use_num_invlet = mp_active_uistate().numpad_navigation ? false : use_invlet;
         int min_invlet = static_cast<uint8_t>( use_num_invlet ? '0' : '\0' );
         for( inventory_column *elem : columns ) {
             elem->prepare_paging();
@@ -2805,7 +2800,7 @@ void inventory_selector::draw_header( const catacurses::window &w ) const
             right_print( w, y++, border + 1, c_dark_gray, elem );
         }
     }
-    if( uistate.numpad_navigation ) {
+    if( mp_active_uistate().numpad_navigation ) {
         right_print( w, bottom, border + 1, c_dark_gray, _( "Numpad ON" ) );
     }
 }
@@ -3550,7 +3545,8 @@ inventory_selector::inventory_selector( Character &u, const inventory_selector_p
     , own_inv_column( preset )
     , own_gear_column( preset )
     , map_column( preset )
-    , _uimode( preset.save_state == nullptr ? inventory_sel_default_state.uimode :
+    , _uimode( preset.save_state == nullptr ?
+               mp_active_inventory_defaults().inventory_sel.uimode :
                preset.save_state->uimode )
 {
     item_name_cache_users++;
@@ -3603,7 +3599,7 @@ inventory_selector::~inventory_selector()
         item_name_cache.clear();
     }
     if( preset.save_state == nullptr ) {
-        inventory_sel_default_state.uimode = _uimode;
+        mp_active_inventory_defaults().inventory_sel.uimode = _uimode;
     } else {
         preset.save_state->uimode = _uimode;
     }
@@ -3790,7 +3786,7 @@ void inventory_column::cycle_hide_override()
     } else {
         hide_entries_override = false;
     }
-    uistate.hide_entries_override = hide_entries_override;
+    mp_active_uistate().hide_entries_override = hide_entries_override;
 }
 
 void inventory_column::remove_duplicate_itypes( bool include_variants )
@@ -3837,7 +3833,7 @@ void inventory_selector::on_input( const inventory_input &input )
     } else if( input.action == "VIEW_CATEGORY_MODE" ) {
         toggle_categorize_contained();
     } else if( input.action == "TOGGLE_NUMPAD_NAVIGATION" ) {
-        uistate.numpad_navigation = !uistate.numpad_navigation;
+        mp_active_uistate().numpad_navigation = !mp_active_uistate().numpad_navigation;
         reassign_custom_invlets();
     } else if( input.action == "EXAMINE_CONTENTS" ) {
         const inventory_entry &selected = get_active_column().get_highlighted();
@@ -5033,7 +5029,7 @@ void inventory_multiselector::on_input( const inventory_input &input )
         if( query_result >= 0 ) {
             toggle_entries( query_result, toggle_mode::SELECTED );
         }
-    } else if( !uistate.numpad_navigation && input.ch >= '0' && input.ch <= '9' ) {
+    } else if( !mp_active_uistate().numpad_navigation && input.ch >= '0' && input.ch <= '9' ) {
         int query_result = query_count( input.ch, true );
         if( query_result >= 0 ) {
             toggle_entries( query_result, toggle_mode::SELECTED );
@@ -5564,7 +5560,7 @@ std::string unload_selector::hint_string()
     return string_format(
                _( "<color_yellow>%s</color> Confirm  <color_yellow>%s</color> Cancel  <color_yellow>%s</color> Select destination (<color_yellow>%s</color>)" ),
                ctxt.get_desc( "CONFIRM" ), ctxt.get_desc( "QUIT" ), ctxt.get_desc( "CONTAIN_MODE" ),
-               uistate.unload_auto_contain ? _( "Auto" ) : _( "Manual" ) );
+               mp_active_uistate().unload_auto_contain ? _( "Auto" ) : _( "Manual" ) );
 }
 
 std::pair<item_location, bool> unload_selector::execute()
@@ -5598,11 +5594,11 @@ std::pair<item_location, bool> unload_selector::execute()
                             add_character_items( u );
                         }
                     } else {
-                        return {input.entry->any_item(), uistate.unload_auto_contain};
+                        return {input.entry->any_item(), mp_active_uistate().unload_auto_contain};
                     }
                 }
             } else if( input.action == "ANY_INPUT" ) {
-                return {input.entry->any_item(), uistate.unload_auto_contain};
+                return {input.entry->any_item(), mp_active_uistate().unload_auto_contain};
             } else {
                 if( !dragActive && highlight( input.entry->any_item() ) ) {
                     ui_manager::redraw();
@@ -5610,18 +5606,18 @@ std::pair<item_location, bool> unload_selector::execute()
                 on_input( input );
             }
         } else if( input.action == "QUIT" ) {
-            return { item_location(), uistate.unload_auto_contain };
+            return { item_location(), mp_active_uistate().unload_auto_contain };
         } else if( input.action == "CONFIRM" ) {
             const inventory_entry &highlighted = get_active_column().get_highlighted();
             if( highlighted && highlighted.is_selectable() ) {
                 item to_unload = *highlighted.any_item();
                 if( !avatar_action::check_stealing( get_player_character(), to_unload ) ) {
-                    return { item_location(), uistate.unload_auto_contain };
+                    return { item_location(), mp_active_uistate().unload_auto_contain };
                 }
-                return { highlighted.any_item(), uistate.unload_auto_contain };
+                return { highlighted.any_item(), mp_active_uistate().unload_auto_contain };
             }
         } else if( input.action == "CONTAIN_MODE" ) {
-            uistate.unload_auto_contain = !uistate.unload_auto_contain;
+            mp_active_uistate().unload_auto_contain = !mp_active_uistate().unload_auto_contain;
             set_hint( hint_string() );
         } else {
             on_input( input );

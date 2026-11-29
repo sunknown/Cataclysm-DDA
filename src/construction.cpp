@@ -976,12 +976,12 @@ construction_id construction_menu( const bool blueprint )
             update_cat = false;
             construction_group_str_id last_construction = construction_group_str_id::NULL_ID();
             if( isnew ) {
-                filter = uistate.construction_filter;
+                filter = mp_active_uistate().construction_filter;
                 filter.clear();
-                tabindex = uistate.construction_tab.is_valid()
-                           ? uistate.construction_tab.id().to_i() : 0;
-                if( uistate.last_construction.is_valid() ) {
-                    last_construction = uistate.last_construction;
+                tabindex = mp_active_uistate().construction_tab.is_valid()
+                           ? mp_active_uistate().construction_tab.id().to_i() : 0;
+                if( mp_active_uistate().last_construction.is_valid() ) {
+                    last_construction = mp_active_uistate().last_construction;
                 }
             } else if( select >= 0 && static_cast<size_t>( select ) < constructs.size() ) {
                 last_construction = constructs[select];
@@ -1080,7 +1080,7 @@ construction_id construction_menu( const bool blueprint )
             std::string result = popup.query();
             if( !popup.cancelled() ) {
                 filter = result;
-                uistate.construction_filter = filter;
+                mp_active_uistate().construction_filter = filter;
                 update_info = true;
                 update_cat = true;
                 tabindex = tabcount - 1;
@@ -1088,7 +1088,7 @@ construction_id construction_menu( const bool blueprint )
         } else if( action == "RESET_FILTER" ) {
             if( tabindex == tabcount - 1 && !filter.empty() ) {
                 filter.clear();
-                uistate.construction_filter.clear();
+                mp_active_uistate().construction_filter.clear();
                 update_info = true;
                 update_cat = true;
             }
@@ -1130,7 +1130,7 @@ construction_id construction_menu( const bool blueprint )
                         restore_ui.reset();
                         ui.reset();
                         place_construction( { constructs[select] } );
-                        uistate.last_construction = constructs[select];
+                        mp_active_uistate().last_construction = constructs[select];
                     }
                     exit = true;
                 } else {
@@ -1151,7 +1151,7 @@ construction_id construction_menu( const bool blueprint )
         }
     } while( !exit );
 
-    uistate.construction_tab = int_id<construction_category>( tabindex ).id();
+    mp_active_uistate().construction_tab = int_id<construction_category>( tabindex ).id();
 
     return ret;
 }

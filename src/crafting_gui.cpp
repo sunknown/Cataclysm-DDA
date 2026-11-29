@@ -304,11 +304,11 @@ std::pair<std::vector<const recipe *>, bool> recipes_from_cat( const recipe_subs
 
 static void nested_toggle( recipe_id rec, bool &recalc, bool &keepline )
 {
-    auto loc = uistate.expanded_recipes.find( rec );
-    if( loc != uistate.expanded_recipes.end() ) {
-        uistate.expanded_recipes.erase( rec );
+    auto loc = mp_active_uistate().expanded_recipes.find( rec );
+    if( loc != mp_active_uistate().expanded_recipes.end() ) {
+        mp_active_uistate().expanded_recipes.erase( rec );
     } else {
-        uistate.expanded_recipes.insert( rec );
+        mp_active_uistate().expanded_recipes.insert( rec );
     }
     recalc = true;
     keepline = true;
@@ -898,7 +898,7 @@ void crafting_ui_impl::draw_recipe_list()
                 }
 
                 if( highlight_unread &&
-                    !uistate.read_recipes.count( current[i]->ident() ) ) {
+                    !mp_active_uistate().read_recipes.count( current[i]->ident() ) ) {
                     const char *new_label = pgettext( "crafting gui", "NEW!" );
                     float label_w = ImGui::CalcTextSize( new_label ).x;
                     ImGui::SameLine( avail_width - label_w -
@@ -1222,15 +1222,15 @@ void crafting_ui_impl::draw_recipe_info_panel()
         // Centered "Details" button that opens the modifier table
         if( !recp.is_nested() ) {
             // Practice recipes always show details
-            bool show_details = uistate.crafting_expand_details || recp.is_practice();
+            bool show_details = mp_active_uistate().crafting_expand_details || recp.is_practice();
             if( !recp.is_practice() ) {
-                const char *details_label = uistate.crafting_expand_details ? _( "- details -" ) :
+                const char *details_label = mp_active_uistate().crafting_expand_details ? _( "- details -" ) :
                                             _( "+ details +" );
                 float btn_w = ImGui::CalcTextSize( details_label ).x;
                 float rgn_w = ImGui::GetContentRegionAvail().x;
                 ImGui::SetCursorPosX( ImGui::GetCursorPosX() + ( rgn_w - btn_w ) / 2.f );
                 if( nav_clickable( details_label, c_cyan ) ) {
-                    uistate.crafting_expand_details = !uistate.crafting_expand_details;
+                    mp_active_uistate().crafting_expand_details = !mp_active_uistate().crafting_expand_details;
                 }
             }
             if( show_details ) {
@@ -1329,7 +1329,7 @@ void crafting_ui_impl::draw_recipe_info_panel()
             if( recp.has_steps() && ( recp.steps().size() > 1 ) ) {
                 // Step details are collapsible; collapsed shows flat merged view
                 {
-                    const char *steps_label = uistate.crafting_expand_steps
+                    const char *steps_label = mp_active_uistate().crafting_expand_steps
                                               ? _( "- steps -" ) : _( "+ steps +" );
                     float btn_w = ImGui::CalcTextSize( steps_label ).x;
                     float rgn_w = ImGui::GetContentRegionAvail().x;
@@ -1338,11 +1338,11 @@ void crafting_ui_impl::draw_recipe_info_panel()
                                               ( rgn_w - btn_w ) / 2.f );
                     }
                     if( nav_clickable( steps_label, c_cyan ) ) {
-                        uistate.crafting_expand_steps = !uistate.crafting_expand_steps;
+                        mp_active_uistate().crafting_expand_steps = !mp_active_uistate().crafting_expand_steps;
                     }
                 }
 
-                if( uistate.crafting_expand_steps ) {
+                if( mp_active_uistate().crafting_expand_steps ) {
                     int tool_group_offset = 0;
                     float step_indent = ImGui::CalcTextSize( "    " ).x;
                     float sub_indent = ImGui::CalcTextSize( "  " ).x;
@@ -2357,10 +2357,10 @@ void crafting_ui_impl::recalculate_unread()
                 const bool include_hidden = result.second;
                 for( const recipe *const rcp : recipes ) {
                     const recipe_id &rcp_id = rcp->ident();
-                    if( !include_hidden && uistate.hidden_recipes.count( rcp_id ) ) {
+                    if( !include_hidden && mp_active_uistate().hidden_recipes.count( rcp_id ) ) {
                         continue;
                     }
-                    if( uistate.read_recipes.count( rcp_id ) ) {
+                    if( mp_active_uistate().read_recipes.count( rcp_id ) ) {
                         continue;
                     }
                     is_cat_unread[cat] = true;
@@ -2373,10 +2373,10 @@ void crafting_ui_impl::recalculate_unread()
         is_filtered_unread = false;
         for( const recipe *const rcp : current ) {
             const recipe_id &rcp_id = rcp->ident();
-            if( uistate.hidden_recipes.count( rcp_id ) ) {
+            if( mp_active_uistate().hidden_recipes.count( rcp_id ) ) {
                 continue;
             }
-            if( uistate.read_recipes.count( rcp_id ) ) {
+            if( mp_active_uistate().read_recipes.count( rcp_id ) ) {
                 continue;
             }
             is_filtered_unread = true;
@@ -2518,9 +2518,9 @@ void crafting_ui_impl::process_action( const std::string &action_in,
     // Auto-mark-read on cursor movement
     if( !handled_by_nav && highlight_unread && !current.empty() && user_moved_line ) {
         user_moved_line = false;
-        uistate.read_recipes.insert( current[line]->ident() );
+        mp_active_uistate().read_recipes.insert( current[line]->ident() );
         if( last_line != -1 ) {
-            uistate.read_recipes.insert( current[last_line]->ident() );
+            mp_active_uistate().read_recipes.insert( current[last_line]->ident() );
             last_line = -1;
         }
         recalc_unread = true;
@@ -2624,12 +2624,12 @@ void crafting_ui_impl::process_action( const std::string &action_in,
                     }
                     chosen = current[line];
                     done = true;
-                    uistate.read_recipes.insert( chosen->ident() );
+                    mp_active_uistate().read_recipes.insert( chosen->ident() );
                     break;
             }
         }
     } else if( action == "HELP_RECIPE" && selection_ok( current, line, false ) ) {
-        uistate.read_recipes.insert( current[line]->ident() );
+        mp_active_uistate().read_recipes.insert( current[line]->ident() );
         recalc_unread = highlight_unread;
 
         int info_width = std::min( static_cast<int>( ImGui::GetMainViewport()->Size.x /
@@ -2665,7 +2665,7 @@ void crafting_ui_impl::process_action( const std::string &action_in,
             if( manual_batch < 2 ) {
                 manual_batch = 2;
             }
-            uistate.read_recipes.insert( chosen->ident() );
+            mp_active_uistate().read_recipes.insert( chosen->ident() );
             recalc_unread = highlight_unread;
         } else {
             manual_batch = 1;
@@ -2692,9 +2692,9 @@ void crafting_ui_impl::process_action( const std::string &action_in,
     } else if( action == "TOGGLE_FAVORITE" && selection_ok( current, line, true ) ) {
         keepline = true;
         recalc = filterstring.empty() && subtab.cur() == "CSC_*_FAVORITE";
-        if( uistate.favorite_recipes.find( current[line]->ident() ) !=
-            uistate.favorite_recipes.end() ) {
-            uistate.favorite_recipes.erase( current[line]->ident() );
+        if( mp_active_uistate().favorite_recipes.find( current[line]->ident() ) !=
+            mp_active_uistate().favorite_recipes.end() ) {
+            mp_active_uistate().favorite_recipes.erase( current[line]->ident() );
             if( recalc ) {
                 if( static_cast<size_t>( line ) + 1 < current.size() ) {
                     line++;
@@ -2703,16 +2703,16 @@ void crafting_ui_impl::process_action( const std::string &action_in,
                 }
             }
         } else {
-            uistate.favorite_recipes.insert( current[line]->ident() );
-            uistate.read_recipes.insert( current[line]->ident() );
+            mp_active_uistate().favorite_recipes.insert( current[line]->ident() );
+            mp_active_uistate().read_recipes.insert( current[line]->ident() );
         }
         recalc_unread = highlight_unread;
     } else if( action == "HIDE_SHOW_RECIPE" && selection_ok( current, line, true ) ) {
         if( show_hidden ) {
-            uistate.hidden_recipes.erase( current[line]->ident() );
+            mp_active_uistate().hidden_recipes.erase( current[line]->ident() );
         } else {
-            uistate.hidden_recipes.insert( current[line]->ident() );
-            uistate.read_recipes.insert( current[line]->ident() );
+            mp_active_uistate().hidden_recipes.insert( current[line]->ident() );
+            mp_active_uistate().read_recipes.insert( current[line]->ident() );
         }
         recalc = true;
         recalc_unread = highlight_unread;
@@ -2724,16 +2724,16 @@ void crafting_ui_impl::process_action( const std::string &action_in,
         }
     } else if( action == "TOGGLE_RECIPE_UNREAD" && selection_ok( current, line, true ) ) {
         const recipe_id rcp = current[line]->ident();
-        if( uistate.read_recipes.count( rcp ) ) {
+        if( mp_active_uistate().read_recipes.count( rcp ) ) {
             for( const recipe_id &nested_rcp : rcp->nested_category_data ) {
-                uistate.read_recipes.erase( nested_rcp );
+                mp_active_uistate().read_recipes.erase( nested_rcp );
             }
-            uistate.read_recipes.erase( rcp );
+            mp_active_uistate().read_recipes.erase( rcp );
         } else {
             for( const recipe_id &nested_rcp : rcp->nested_category_data ) {
-                uistate.read_recipes.insert( nested_rcp );
+                mp_active_uistate().read_recipes.insert( nested_rcp );
             }
-            uistate.read_recipes.insert( rcp );
+            mp_active_uistate().read_recipes.insert( rcp );
         }
         recalc_unread = highlight_unread;
         just_toggled_unread = true;
@@ -2741,7 +2741,7 @@ void crafting_ui_impl::process_action( const std::string &action_in,
         bool current_list_has_unread = false;
         for( const recipe *const rcp : current ) {
             for( const recipe_id &nested_rcp : rcp->nested_category_data ) {
-                if( !uistate.read_recipes.count( nested_rcp->ident() ) ) {
+                if( !mp_active_uistate().read_recipes.count( nested_rcp->ident() ) ) {
                     current_list_has_unread = true;
                     break;
                 }
@@ -2749,7 +2749,7 @@ void crafting_ui_impl::process_action( const std::string &action_in,
             if( current_list_has_unread ) {
                 break;
             }
-            if( !uistate.read_recipes.count( rcp->ident() ) ) {
+            if( !mp_active_uistate().read_recipes.count( rcp->ident() ) ) {
                 current_list_has_unread = true;
                 break;
             }
@@ -2772,16 +2772,16 @@ void crafting_ui_impl::process_action( const std::string &action_in,
             if( current_list_has_unread ) {
                 for( const recipe *const rcp : current ) {
                     for( const recipe_id &nested_rcp : rcp->nested_category_data ) {
-                        uistate.read_recipes.insert( nested_rcp->ident() );
+                        mp_active_uistate().read_recipes.insert( nested_rcp->ident() );
                     }
-                    uistate.read_recipes.insert( rcp->ident() );
+                    mp_active_uistate().read_recipes.insert( rcp->ident() );
                 }
             } else {
                 for( const recipe *const rcp : *available_recipes ) {
                     for( const recipe_id &nested_rcp : rcp->nested_category_data ) {
-                        uistate.read_recipes.insert( nested_rcp->ident() );
+                        mp_active_uistate().read_recipes.insert( nested_rcp->ident() );
                     }
-                    uistate.read_recipes.insert( rcp->ident() );
+                    mp_active_uistate().read_recipes.insert( rcp->ident() );
                 }
             }
         }
@@ -2791,7 +2791,7 @@ void crafting_ui_impl::process_action( const std::string &action_in,
         recalc = true;
         keepline = true;
     } else if( action == "RELATED_RECIPES" && selection_ok( current, line, false ) ) {
-        uistate.read_recipes.insert( current[line]->ident() );
+        mp_active_uistate().read_recipes.insert( current[line]->ident() );
         recalc_unread = highlight_unread;
 
         std::string recipe_name = peek_related_recipe( current[line], *available_recipes, *crafter );
@@ -2806,11 +2806,11 @@ void crafting_ui_impl::process_action( const std::string &action_in,
         compare_recipe_with_item( recipe_result, *crafter );
         hide_ui = false;
     } else if( action == "PRIORITIZE_MISSING_COMPONENTS" && selection_ok( current, line, false ) ) {
-        uistate.read_recipes.insert( current[line]->ident() );
+        mp_active_uistate().read_recipes.insert( current[line]->ident() );
         recalc_unread = highlight_unread;
         prioritize_components( *current[line], *crafter );
     } else if( action == "DEPRIORITIZE_COMPONENTS" && selection_ok( current, line, false ) ) {
-        uistate.read_recipes.insert( current[line]->ident() );
+        mp_active_uistate().read_recipes.insert( current[line]->ident() );
         recalc_unread = highlight_unread;
         deprioritize_components( *current[line] );
     } else if( action == "BATCH_SIZE_UP" ) {
@@ -3105,7 +3105,7 @@ static void prioritize_components( const recipe &recipe, Character &crafter )
     for( const std::vector<item_comp> &comp_list : req.get_components() ) {
         for( const item_comp &i_comp : comp_list ) {
             std::string nname = item::nname( i_comp.type, 1 );
-            int filter_pos = uistate.list_item_priority.find( nname );
+            int filter_pos = mp_active_uistate().list_item_priority.find( nname );
             bool enough_materials = req.check_enough_materials(
                                         i_comp, crafting_inv, recipe.get_component_filter(), 1
                                     );
@@ -3118,22 +3118,22 @@ static void prioritize_components( const recipe &recipe, Character &crafter )
     }
 
     if( new_filters_count > 0 ) {
-        if( !uistate.list_item_priority.empty()
-            && !string_ends_with( uistate.list_item_priority, "," ) ) {
-            uistate.list_item_priority += ",";
+        if( !mp_active_uistate().list_item_priority.empty()
+            && !string_ends_with( mp_active_uistate().list_item_priority, "," ) ) {
+            mp_active_uistate().list_item_priority += ",";
         }
-        uistate.list_item_priority += added_filters;
-        uistate.list_item_priority_active = true;
-        std::vector<std::string> &hist = uistate.gethistory( "list_item_priority" );
-        if( hist.empty() || hist[hist.size() - 1] != uistate.list_item_priority ) {
-            hist.push_back( uistate.list_item_priority );
+        mp_active_uistate().list_item_priority += added_filters;
+        mp_active_uistate().list_item_priority_active = true;
+        std::vector<std::string> &hist = mp_active_uistate().gethistory( "list_item_priority" );
+        if( hist.empty() || hist[hist.size() - 1] != mp_active_uistate().list_item_priority ) {
+            hist.push_back( mp_active_uistate().list_item_priority );
         }
 
         popup( string_format( _( "Added %d components to the priority filter.\nAdded: %s\nNew Filter: %s" ),
-                              new_filters_count, added_filters, uistate.list_item_priority ) );
+                              new_filters_count, added_filters, mp_active_uistate().list_item_priority ) );
     } else {
         popup( string_format( _( "Did not find anything to add to the priority filter.\n\nFilter: %s" ),
-                              uistate.list_item_priority ) );
+                              mp_active_uistate().list_item_priority ) );
     }
 }
 
@@ -3146,40 +3146,40 @@ static void deprioritize_components( const recipe &recipe )
         for( const item_comp &i_comp : comp_list ) {
             std::string nname = item::nname( i_comp.type, 1 );
             nname += ",";
-            if( string_starts_with( uistate.list_item_priority, nname ) ) {
+            if( string_starts_with( mp_active_uistate().list_item_priority, nname ) ) {
                 removed_filters_count++;
                 removed_filters += nname;
-                uistate.list_item_priority.erase( 0, nname.length() );
+                mp_active_uistate().list_item_priority.erase( 0, nname.length() );
             } else {
                 std::string find_string = "," + nname;
-                int filter_pos = uistate.list_item_priority.find( find_string );
+                int filter_pos = mp_active_uistate().list_item_priority.find( find_string );
                 if( filter_pos > -1 ) {
                     removed_filters_count++;
                     removed_filters += nname;
-                    uistate.list_item_priority.replace( filter_pos, find_string.length(), "," );
+                    mp_active_uistate().list_item_priority.replace( filter_pos, find_string.length(), "," );
                 }
             }
         }
     }
 
-    if( !uistate.list_item_priority.empty() ) {
-        uistate.list_item_priority_active = true;
+    if( !mp_active_uistate().list_item_priority.empty() ) {
+        mp_active_uistate().list_item_priority_active = true;
 
-        std::vector<std::string> &hist = uistate.gethistory( "list_item_priority" );
-        if( hist.empty() || hist[hist.size() - 1] != uistate.list_item_priority ) {
-            hist.push_back( uistate.list_item_priority );
+        std::vector<std::string> &hist = mp_active_uistate().gethistory( "list_item_priority" );
+        if( hist.empty() || hist[hist.size() - 1] != mp_active_uistate().list_item_priority ) {
+            hist.push_back( mp_active_uistate().list_item_priority );
         }
     } else {
-        uistate.list_item_priority_active = false;
+        mp_active_uistate().list_item_priority_active = false;
     }
 
     if( removed_filters_count > 0 ) {
         popup( string_format(
                    _( "Removed %d components from the priority filter.\nRemoved: %s\nNew Filter: %s" ),
-                   removed_filters_count, removed_filters, uistate.list_item_priority ) );
+                   removed_filters_count, removed_filters, mp_active_uistate().list_item_priority ) );
     } else {
         popup( string_format( _( "Did not find anything to remove from the priority filter.\nFilter: %s" ),
-                              uistate.list_item_priority ) );
+                              mp_active_uistate().list_item_priority ) );
     }
 }
 

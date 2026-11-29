@@ -933,8 +933,8 @@ static void recursively_expand_recipes( std::vector<const recipe *> &current,
     std::stable_sort( tmp.begin(), tmp.end(), [
                        &crafter, &availability_cache, want_unread, &sort_ctx
     ]( const recipe * const a, const recipe * const b ) {
-        const bool a_read = !want_unread || uistate.read_recipes.count( a->ident() );
-        const bool b_read = !want_unread || uistate.read_recipes.count( b->ident() );
+        const bool a_read = !want_unread || mp_active_uistate().read_recipes.count( a->ident() );
+        const bool b_read = !want_unread || mp_active_uistate().read_recipes.count( b->ident() );
         return recipe_sort_compare( a, b,
                                     availability_cache.at( a ), availability_cache.at( b ),
                                     crafter, sort_ctx, a_read, b_read, want_unread );
@@ -953,7 +953,7 @@ static void expand_recipes( std::vector<const recipe *> &current,
 {
     for( size_t i = 0; i < current.size(); ++i ) {
         if( current[i]->is_nested()
-            && uistate.expanded_recipes.find( current[i]->ident() ) != uistate.expanded_recipes.end()
+            && mp_active_uistate().expanded_recipes.find( current[i]->ident() ) != mp_active_uistate().expanded_recipes.end()
           ) {
             recursively_expand_recipes( current, indent, availability_cache, i, crafter,
                                         unread_recipes_first, highlight_unread_recipes, available_recipes,
@@ -1000,7 +1000,7 @@ recipe_list_data build_recipe_list(
         result.entries = std::move( picking );
     } else {
         for( const recipe *r : picking ) {
-            if( uistate.hidden_recipes.find( r->ident() ) != uistate.hidden_recipes.end() ) {
+            if( mp_active_uistate().hidden_recipes.find( r->ident() ) != mp_active_uistate().hidden_recipes.end() ) {
                 continue;
             }
             // Hide nested groups with no available child recipes
@@ -1035,8 +1035,8 @@ recipe_list_data build_recipe_list(
         std::stable_sort( result.entries.begin(), result.entries.end(), [
                        &crafter, &availability_cache, want_unread, &sort_ctx
         ]( const recipe * const a, const recipe * const b ) {
-            const bool a_read = !want_unread || uistate.read_recipes.count( a->ident() );
-            const bool b_read = !want_unread || uistate.read_recipes.count( b->ident() );
+            const bool a_read = !want_unread || mp_active_uistate().read_recipes.count( a->ident() );
+            const bool b_read = !want_unread || mp_active_uistate().read_recipes.count( b->ident() );
             return recipe_sort_compare( a, b,
                                         availability_cache.at( a ), availability_cache.at( b ),
                                         crafter, sort_ctx, a_read, b_read, want_unread );
@@ -1046,7 +1046,7 @@ recipe_list_data build_recipe_list(
     // Set up indents and expand nested categories (must happen after sort)
     result.indent.assign( result.entries.size(), 0 );
     expand_recipes( result.entries, result.indent, availability_cache, crafter,
-                    unread_first, highlight_unread, available_recipes, uistate.hidden_recipes,
+                    unread_first, highlight_unread, available_recipes, mp_active_uistate().hidden_recipes,
                     camp_crafting, inventory_override );
 
     // Build the parallel availability vector

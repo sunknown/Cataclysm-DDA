@@ -73,7 +73,7 @@ static const ter_str_id ter_t_grave_new( "t_grave_new" );
 
 static editmap_brush &get_brush()
 {
-    return uistate.editmap_state.brush;
+    return mp_active_uistate().editmap_state.brush;
 }
 
 namespace io
@@ -239,7 +239,7 @@ static void edit_json( SAVEOBJ &it )
 bool editmap_ui::get_direction( tripoint_rel_ms &p, const std::string &action,
                                 const input_context &ctxt ) const
 {
-    const editmap_uistate &editmap_state = uistate.editmap_state;
+    const editmap_uistate &editmap_state = mp_active_uistate().editmap_state;
     const tripoint_bub_ms &target = get_brush().target;
 
     p = tripoint_rel_ms::zero;
@@ -358,7 +358,7 @@ static void brush_set_feature( editmap_brush &brush, T_id &brush_selected, bool 
 
 void editmap_ui::handle_action()
 {
-    editmap_uistate &editmap_state = uistate.editmap_state;
+    editmap_uistate &editmap_state = mp_active_uistate().editmap_state;
     editmap_brush &brush = get_brush();
     avatar &player_character = get_avatar();
     restore_on_out_of_scope view_offset_prev( player_character.view_offset );
@@ -387,7 +387,7 @@ void editmap_ui::handle_action()
         invalidate_ui = true;
 
         if( brush.shape_basic_brush == editmap_point ) {
-            uistate.editmap_state.mode = EMM_DRAWING;
+            mp_active_uistate().editmap_state.mode = EMM_DRAWING;
         }
 
         ui_manager::redraw();
@@ -442,7 +442,7 @@ void editmap_ui::handle_action()
                 editmap_mode new_mode_enum = static_cast<editmap_mode>( new_mode );
                 editmap_state.mode = new_mode_enum;
             } else {
-                uistate.editmap_state.mode = EMM_DRAWING;
+                mp_active_uistate().editmap_state.mode = EMM_DRAWING;
             }
         } else if( action == "EDITMAP_TOGGLE_ADVANCED_INFO" ) {
             editmap_state.advanced_info_toggle = !editmap_state.advanced_info_toggle;
@@ -532,7 +532,7 @@ void editmap_ui::do_ui_invalidation()
 
 void editmap_ui::draw_main_ui_overlay()
 {
-    editmap_uistate &editmap_state = uistate.editmap_state;
+    editmap_uistate &editmap_state = mp_active_uistate().editmap_state;
     const editmap_brush &brush = get_brush();
     const tripoint_bub_ms &target = brush.target;
     const bool blink = editmap_state.blink;
@@ -651,7 +651,7 @@ void editmap_ui::draw_main_ui_overlay()
 
 void editmap_ui::draw_current_point_info()
 {
-    const editmap_uistate &editmap_state = uistate.editmap_state;
+    const editmap_uistate &editmap_state = mp_active_uistate().editmap_state;
     const editmap_brush &brush = get_brush();
     const tripoint_bub_ms &current_point = brush.target;
 
@@ -1257,7 +1257,7 @@ static int limited_shift( int var, int &shift, int min, int max )
 bool editmap_ui::move_target( const std::string &action, const input_context &ctxt,
                               bool moveorigin ) const
 {
-    editmap_uistate &editmap_state = uistate.editmap_state;
+    editmap_uistate &editmap_state = mp_active_uistate().editmap_state;
     editmap_brush &brush = editmap_state.brush;
     tripoint_bub_ms &target = brush.target;
     tripoint_rel_ms mp;
@@ -1298,7 +1298,7 @@ void editmap_brush::select_shape()
 
 void editmap_ui::mapgen_preview( const real_coords &tc, oter_id previewed_omt ) const
 {
-    editmap_uistate &editmap_state = uistate.editmap_state;
+    editmap_uistate &editmap_state = mp_active_uistate().editmap_state;
     editmap_brush &brush = get_brush();
     tripoint_bub_ms &target = brush.target;
     // Coordinates of the overmap terrain that should be generated.
@@ -1557,7 +1557,7 @@ void editmap_ui::draw_controls()
 
 void editmap_ui::draw_select_menu()
 {
-    editmap_uistate &editmap_state = uistate.editmap_state;
+    editmap_uistate &editmap_state = mp_active_uistate().editmap_state;
     const editmap_brush &brush = get_brush();
 
     auto get_drawing_symbol = []( bool is_drawing ) {

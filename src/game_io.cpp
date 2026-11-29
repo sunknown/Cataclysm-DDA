@@ -373,7 +373,7 @@ bool game::load_world_state()
                 read_from_file_optional_json(
                     PATH_INFO::world_base_save_path() / "uistate.json",
                 []( const JsonValue & jsin ) {
-                    uistate.deserialize( jsin.get_object() );
+                    mp_context_uistate( 0 ).deserialize( jsin.get_object() );
                 } );
 
                 // populate calendar caches now, after active world is set, but before we do
@@ -387,12 +387,12 @@ bool game::load_world_state()
                 calendar::set_eternal_day(
                     ::get_option<std::string>( "ETERNAL_TIME_OF_DAY" ) == "day" );
 
-                set_zoom( uistate.tileset_zoom );
-                set_overmap_zoom( uistate.overmap_tileset_zoom );
+                set_zoom( mp_active_uistate().tileset_zoom );
+                set_overmap_zoom( mp_active_uistate().overmap_tileset_zoom );
 #if defined(TILES)
                 // Ensure tileset display is synced with loaded zoom level
-                rescale_tileset( uistate.tileset_zoom );
-                overmap_tilecontext->set_draw_scale( uistate.overmap_tileset_zoom );
+                rescale_tileset( mp_active_uistate().tileset_zoom );
+                overmap_tilecontext->set_draw_scale( mp_active_uistate().overmap_tileset_zoom );
 #endif
             }
         },
@@ -816,7 +816,7 @@ bool game::save_world_data()
            save_maps() &&
     write_to_file( PATH_INFO::world_base_save_path() / "uistate.json", [&]( std::ostream & fout ) {
         JsonOut jsout( fout );
-        uistate.serialize( jsout );
+        mp_context_uistate( 0 ).serialize( jsout );
     }, _( "uistate data" ) );
 }
 

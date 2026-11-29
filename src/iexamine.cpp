@@ -832,7 +832,7 @@ class atm_menu
 
         atm_options choose_option() {
             amenu.query();
-            uistate.iexamine_atm_selected = amenu.selected;
+            mp_active_uistate().iexamine_atm_selected = amenu.selected;
             return amenu.ret < 0 ? cancel : static_cast<atm_options>( amenu.ret );
         }
 
@@ -845,7 +845,7 @@ class atm_menu
                 amenu.reset();
             }
 
-            amenu.selected = uistate.iexamine_atm_selected;
+            amenu.selected = mp_active_uistate().iexamine_atm_selected;
             amenu.text = string_format( _( "Welcome to the C.C.B.o.t.T. ATM.  What would you like to do?\n"
                                            "Your current balance is: %s" ),
                                         format_money( you.cash ) );
@@ -5372,8 +5372,8 @@ void iexamine::pay_gas( Character &you, const tripoint_bub_ms &examp )
         return;
     }
 
-    if( uistate.ags_pay_gas_selected_pump + 1 > pumpCount ) {
-        uistate.ags_pay_gas_selected_pump = 0;
+    if( mp_active_uistate().ags_pay_gas_selected_pump + 1 > pumpCount ) {
+        mp_active_uistate().ags_pay_gas_selected_pump = 0;
     }
 
     int discount = findBestGasDiscount( you );
@@ -5391,7 +5391,7 @@ void iexamine::pay_gas( Character &you, const tripoint_bub_ms &examp )
     amenu.addentry( refund, true, 'r', str_to_illiterate_str( _( "Refund cash." ) ) );
 
     std::string gaspumpselected = str_to_illiterate_str( string_format( _( "Current %s pump: " ),
-                                  fuelTypeStr ) + std::to_string( uistate.ags_pay_gas_selected_pump + 1 ) );
+                                  fuelTypeStr ) + std::to_string( mp_active_uistate().ags_pay_gas_selected_pump + 1 ) );
     amenu.addentry( 0, false, -1, gaspumpselected );
     amenu.addentry( choose_pump, true, 'p',
                     str_to_illiterate_str( string_format( _( "Choose a %s pump." ), fuelTypeStr ) ) );
@@ -5411,7 +5411,7 @@ void iexamine::pay_gas( Character &you, const tripoint_bub_ms &examp )
 
     if( choose_pump == choice ) {
         uilist amenu;
-        amenu.selected = uistate.ags_pay_gas_selected_pump;
+        amenu.selected = mp_active_uistate().ags_pay_gas_selected_pump;
         amenu.text = str_to_illiterate_str( string_format( _( "Please choose %s pump:" ), fuelTypeStr ) );
 
         std::vector<tripoint_bub_ms> pumps;
@@ -5429,9 +5429,9 @@ void iexamine::pay_gas( Character &you, const tripoint_bub_ms &examp )
             return;
         }
 
-        uistate.ags_pay_gas_selected_pump = choice;
+        mp_active_uistate().ags_pay_gas_selected_pump = choice;
 
-        turnOnSelectedPump( examp, uistate.ags_pay_gas_selected_pump, fuelType );
+        turnOnSelectedPump( examp, mp_active_uistate().ags_pay_gas_selected_pump, fuelType );
 
         return;
 
@@ -5457,7 +5457,7 @@ void iexamine::pay_gas( Character &you, const tripoint_bub_ms &examp )
         clamp( liters, 0, maximum_liters );
 
         const std::optional<tripoint_bub_ms> pGasPump = getGasPumpByNumber( examp,
-                uistate.ags_pay_gas_selected_pump );
+                mp_active_uistate().ags_pay_gas_selected_pump );
         if( !pGasPump || !toPumpFuel( pTank, *pGasPump, liters * 1000 ) ) {
             return;
         }
@@ -5487,7 +5487,7 @@ void iexamine::pay_gas( Character &you, const tripoint_bub_ms &examp )
         }
 
         const std::optional<tripoint_bub_ms> pGasPump = getGasPumpByNumber( examp,
-                uistate.ags_pay_gas_selected_pump );
+                mp_active_uistate().ags_pay_gas_selected_pump );
         int amount_fuel = pGasPump ? fromPumpFuel( pTank, *pGasPump ) : -1;
         if( amount_fuel < 0 ) {
             popup( _( "Unable to refund, no fuel in pump." ) );

@@ -222,10 +222,10 @@ void advanced_inv_area::set_container_position()
 {
     avatar &player_character = get_avatar();
     // update the offset of the container based on location
-    if( uistate.adv_inv_container_location == AIM_DRAGGED ) {
+    if( mp_active_uistate().adv_inv_container_location == AIM_DRAGGED ) {
         off = player_character.grab_point;
     } else {
-        off = aim_vector( static_cast<aim_location>( uistate.adv_inv_container_location ) );
+        off = aim_vector( static_cast<aim_location>( mp_active_uistate().adv_inv_container_location ) );
     }
     // update the absolute position
     pos = player_character.pos_bub() + off;

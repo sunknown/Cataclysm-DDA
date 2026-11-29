@@ -349,7 +349,7 @@ class game
         /**
          * The part of a save that belongs to the world: achievements, factions,
          * missions, NPCs, the external options record, dimension data, maps, and
-         * the world's uistate. Written once per save, whoever is active.
+         * slot 0's UI state. Written once per save, whoever is active.
          */
         bool save_world_data();
         /**

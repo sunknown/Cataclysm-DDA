@@ -1801,7 +1801,7 @@ std::string recipe::result_name( const bool decorated ) const
         name = temp_item.tname( 1, segs );
     }
     if( decorated &&
-        uistate.favorite_recipes.find( this->ident() ) != uistate.favorite_recipes.end() ) {
+        mp_active_uistate().favorite_recipes.find( this->ident() ) != mp_active_uistate().favorite_recipes.end() ) {
         name = "* " + name;
     }
     return name;

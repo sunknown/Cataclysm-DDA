@@ -143,7 +143,7 @@ std::vector<const recipe *> recipe_subset::favorite() const
         if( !*r || r->obsolete ) {
             return false;
         }
-        return uistate.favorite_recipes.find( r->ident() ) != uistate.favorite_recipes.end();
+        return mp_active_uistate().favorite_recipes.find( r->ident() ) != mp_active_uistate().favorite_recipes.end();
     } );
 
     return res;
@@ -157,7 +157,7 @@ std::vector<const recipe *> recipe_subset::hidden() const
         if( !*r || r->obsolete ) {
             return false;
         }
-        return uistate.hidden_recipes.find( r->ident() ) != uistate.hidden_recipes.end();
+        return mp_active_uistate().hidden_recipes.find( r->ident() ) != mp_active_uistate().hidden_recipes.end();
     } );
 
     return res;
@@ -171,7 +171,7 @@ std::vector<const recipe *> recipe_subset::expanded() const
         if( !*r || r->obsolete ) {
             return false;
         }
-        return uistate.expanded_recipes.find( r->ident() ) != uistate.expanded_recipes.end();
+        return mp_active_uistate().expanded_recipes.find( r->ident() ) != mp_active_uistate().expanded_recipes.end();
     } );
 
     return res;
@@ -181,7 +181,7 @@ std::vector<const recipe *> recipe_subset::recent() const
 {
     std::vector<const recipe *> res;
 
-    for( auto rec_id = uistate.recent_recipes.rbegin(); rec_id != uistate.recent_recipes.rend();
+    for( auto rec_id = mp_active_uistate().recent_recipes.rbegin(); rec_id != mp_active_uistate().recent_recipes.rend();
          ++rec_id ) {
         std::copy_if( recipes.begin(), recipes.end(), std::back_inserter( res ),
         [&rec_id]( const recipe * r ) {
@@ -551,11 +551,11 @@ bool recipe_subset::empty_category( const crafting_category_id &cat,
                                     const std::string &subcat ) const
 {
     if( subcat == "CSC_*_FAVORITE" ) {
-        return uistate.favorite_recipes.empty();
+        return mp_active_uistate().favorite_recipes.empty();
     } else if( subcat == "CSC_*_RECENT" ) {
-        return uistate.recent_recipes.empty();
+        return mp_active_uistate().recent_recipes.empty();
     } else if( subcat == "CSC_*_HIDDEN" ) {
-        return uistate.hidden_recipes.empty();
+        return mp_active_uistate().hidden_recipes.empty();
     } else if( cat->is_wildcard ) {
         //any other category in CC_* is populated
         return false;

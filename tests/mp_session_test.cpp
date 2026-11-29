@@ -704,6 +704,100 @@ TEST_CASE( "two_players_can_hold_aim_open_at_once", "[mp][menu]" )
     CHECK_FALSE( aim_shown( harness, 0 ) );
 }
 
+TEST_CASE( "two_players_have_their_own_filter_history", "[mp][uistate]" )
+{
+    restore_active_state restore;
+    mp_session_harness harness( 2 );
+    g->player_at( 0 ).set_moves( 100 );
+    g->player_at( 1 ).set_moves( 100 );
+
+    open_aim( harness, 0 );
+    harness.press( 0, 'f' );
+    REQUIRE( harness.run_until( [&]() {
+        return mp_grid_contains( harness.screen( 0 ), "shirt" );
+    }, 200 ) );
+    queue_input_text( 0, "qqq" );
+    harness.press( 0, '\n' );
+    REQUIRE( harness.run_until( [&]() {
+        return !mp_grid_contains( harness.screen( 0 ), "shirt" );
+    }, 200 ) );
+
+    // The menu must have written the seat's object, not the global.
+    REQUIRE( mp_context_uistate( 0 ).gethistory( "item_filter" ).size() == 1 );
+    CHECK( mp_context_uistate( 0 ).gethistory( "item_filter" ).back() == "qqq" );
+    CHECK( mp_context_uistate( 1 ).gethistory( "item_filter" ).empty() );
+
+    // Seat 1's prompt does not recall it.
+    open_aim( harness, 1 );
+    harness.press( 1, 'f' );
+    REQUIRE( harness.run_until( [&]() {
+        return mp_grid_contains( harness.screen( 1 ), "shirt" );
+    }, 200 ) );
+    harness.press( 1, KEY_UP );
+    harness.run_until( []() { return false; }, 5 );
+    CHECK_FALSE( mp_grid_contains( harness.screen( 1 ), "qqq" ) );
+    harness.press( 1, KEY_ESCAPE );
+    REQUIRE( harness.run_until( [&]() {
+        return !mp_grid_contains( harness.screen( 1 ), "shirt" );
+    }, 200 ) );
+    harness.press( 1, KEY_ESCAPE );
+    REQUIRE( harness.run_until( [&]() { return g->contexts[1].aim == nullptr; }, 200 ) );
+
+    // Seat 0 keeps its history across a yield. Clear its current filter first,
+    // so the prompt opens empty and Up is the only source of "qqq".
+    harness.press( 0, 'r' );
+    harness.run_until( []() { return false; }, 5 );
+    harness.press( 0, 'f' );
+    REQUIRE( harness.run_until( [&]() {
+        return mp_grid_contains( harness.screen( 0 ), "shirt" );
+    }, 200 ) );
+    harness.press( 1, 'i' );
+    REQUIRE( harness.run_until( [&]() {
+        return mp_grid_contains( harness.screen( 1 ), "Item hotkeys assigned" );
+    }, 200 ) );
+    harness.press( 1, KEY_ESCAPE );
+    REQUIRE( harness.run_until( [&]() {
+        return !mp_grid_contains( harness.screen( 1 ), "Item hotkeys assigned" );
+    }, 200 ) );
+    harness.press( 0, KEY_UP );
+    REQUIRE( harness.run_until( [&]() {
+        return mp_grid_contains( harness.screen( 0 ), "qqq" );
+    }, 200 ) );
+
+    harness.press( 0, KEY_ESCAPE );
+    REQUIRE( harness.run_until( [&]() {
+        return !mp_grid_contains( harness.screen( 0 ), "shirt" );
+    }, 200 ) );
+    harness.press( 0, KEY_ESCAPE );
+    REQUIRE( harness.run_until( [&]() { return g->contexts[0].aim == nullptr; }, 200 ) );
+}
+
+TEST_CASE( "two_players_have_their_own_overmap_toggles", "[mp][uistate]" )
+{
+    restore_active_state restore;
+    mp_session_harness harness( 2 );
+    g->player_at( 0 ).set_moves( 100 );
+    g->player_at( 1 ).set_moves( 100 );
+    harness.press( 0, 'm' );
+    harness.press( 1, 'm' );
+    REQUIRE( harness.run_until( [&]() {
+        return mp_grid_contains( harness.screen( 0 ), "Quick Reference" ) &&
+               mp_grid_contains( harness.screen( 1 ), "Quick Reference" );
+    } ) );
+
+    const bool before = mp_context_uistate( 0 ).overmap_show_hordes;
+    REQUIRE( mp_context_uistate( 1 ).overmap_show_hordes == before );
+    harness.press( 0, 'H' );
+    harness.run_until( []() { return false; }, 200 );
+
+    CHECK( mp_context_uistate( 0 ).overmap_show_hordes == !before );
+    CHECK( mp_context_uistate( 1 ).overmap_show_hordes == before );
+
+    harness.press( 0, KEY_ESCAPE );
+    harness.press( 1, KEY_ESCAPE );
+    harness.run_until( []() { return false; }, 5 );
+}
+
 TEST_CASE( "aim_redraws_after_an_external_item_removal", "[mp][menu]" )
 {
     restore_active_state restore;

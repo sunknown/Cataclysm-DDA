@@ -159,7 +159,7 @@ void overmap_sidebar::draw_controls()
     ImGui::Separator();
 
     // This info can be scrolled through
-    overmap_sidebar_uistate &om_sidebar_state = uistate.overmap_sidebar_state;
+    overmap_sidebar_uistate &om_sidebar_state = mp_active_uistate().overmap_sidebar_state;
     ImGui::BeginChild( "Overmap Sidebar Scrolling Content", {0, 0}, 0, ImGuiWindowFlags_NoNav );
     bool &quickref = om_sidebar_state.quickref_header;
     ImGui::SetNextItemOpen( quickref );
@@ -200,7 +200,7 @@ void overmap_sidebar::draw_tile_info()
     const bool has_debug_vision = player_character.has_trait( trait_DEBUG_NIGHTVISION );
     om_vision_level center_vision = has_debug_vision ? om_vision_level::full :
                                     overmap_buffer.seen( cursor_pos );
-    const bool viewing_weather = uistate.overmap_debug_weather || uistate.overmap_visible_weather;
+    const bool viewing_weather = mp_active_uistate().overmap_debug_weather || mp_active_uistate().overmap_visible_weather;
     // If we're debugging hordes, find the monsters we've selected
     const int sight_points = !has_debug_vision ?
                              player_character.overmap_modified_sight_range( g->light_level( player_character.posz() ) ) :
@@ -250,7 +250,7 @@ void overmap_sidebar::draw_tile_info()
 
     // Describe the weather conditions on the following line, if weather is visible
     if( viewing_weather ) {
-        const bool weather_is_visible = uistate.overmap_debug_weather ||
+        const bool weather_is_visible = mp_active_uistate().overmap_debug_weather ||
                                         player_character.overmap_los( cursor_pos, sight_points * 2 );
         if( weather_is_visible ) {
             draw_sidebar_text( _( "Weather: " ), c_white );
@@ -270,8 +270,8 @@ void overmap_sidebar::draw_tile_info()
 
 void overmap_sidebar::draw_settings_info()
 {
-    print_hint( "TOGGLE_FAST_SCROLL", uistate.overmap_fast_scroll ? c_pink : c_magenta );
-    print_hint( "TOGGLE_FAST_TRAVEL", uistate.overmap_fast_travel ? c_pink : c_magenta );
+    print_hint( "TOGGLE_FAST_SCROLL", mp_active_uistate().overmap_fast_scroll ? c_pink : c_magenta );
+    print_hint( "TOGGLE_FAST_TRAVEL", mp_active_uistate().overmap_fast_travel ? c_pink : c_magenta );
 }
 
 void overmap_sidebar::draw_quick_reference()
@@ -301,20 +301,20 @@ void overmap_sidebar::draw_layer_info()
 {
 
     const tripoint_abs_omt &cursor_pos = mp_active_overmap_view().cursor_pos;
-    const bool show_overlays = uistate.overmap_show_overlays || uistate.overmap_blinking;
+    const bool show_overlays = mp_active_uistate().overmap_show_overlays || mp_active_uistate().overmap_blinking;
     const bool is_explored = overmap_buffer.is_explored( cursor_pos );
 
-    print_hint( "TOGGLE_MAP_NOTES", uistate.overmap_show_map_notes ? c_pink : c_magenta );
-    print_hint( "TOGGLE_BLINKING", uistate.overmap_blinking ? c_pink : c_magenta );
+    print_hint( "TOGGLE_MAP_NOTES", mp_active_uistate().overmap_show_map_notes ? c_pink : c_magenta );
+    print_hint( "TOGGLE_BLINKING", mp_active_uistate().overmap_blinking ? c_pink : c_magenta );
     print_hint( "TOGGLE_OVERLAYS", show_overlays ? c_pink : c_magenta );
-    print_hint( "TOGGLE_CITY_LABELS", uistate.overmap_show_city_labels ? c_pink : c_magenta );
-    print_hint( "TOGGLE_HORDES", uistate.overmap_show_hordes ? c_pink : c_magenta );
-    print_hint( "TOGGLE_MAP_REVEALS", uistate.overmap_show_revealed_omts ? c_pink : c_magenta );
+    print_hint( "TOGGLE_CITY_LABELS", mp_active_uistate().overmap_show_city_labels ? c_pink : c_magenta );
+    print_hint( "TOGGLE_HORDES", mp_active_uistate().overmap_show_hordes ? c_pink : c_magenta );
+    print_hint( "TOGGLE_MAP_REVEALS", mp_active_uistate().overmap_show_revealed_omts ? c_pink : c_magenta );
     print_hint( "TOGGLE_EXPLORED", is_explored ? c_pink : c_magenta );
-    print_hint( "TOGGLE_FOREST_TRAILS", uistate.overmap_show_forest_trails ? c_pink : c_magenta );
+    print_hint( "TOGGLE_FOREST_TRAILS", mp_active_uistate().overmap_show_forest_trails ? c_pink : c_magenta );
     print_hint( "TOGGLE_OVERMAP_WEATHER",
                 !get_map().is_outside( get_player_character().pos_bub() ) ? c_dark_gray :
-                uistate.overmap_visible_weather ? c_pink : c_magenta );
+                mp_active_uistate().overmap_visible_weather ? c_pink : c_magenta );
 }
 
 void overmap_sidebar::draw_debug()
@@ -327,7 +327,7 @@ void overmap_sidebar::draw_debug()
                                     overmap_buffer.seen( cursor_pos );
 
     if( debug_mode ) {
-        print_hint( "TOGGLE_LAND_USE_CODES", uistate.overmap_show_land_use_codes ? c_pink : c_magenta );
+        print_hint( "TOGGLE_LAND_USE_CODES", mp_active_uistate().overmap_show_land_use_codes ? c_pink : c_magenta );
     }
     if( draw_data.debug_editor ) {
         print_hint( "REVEAL_MAP", c_light_blue );
@@ -948,7 +948,7 @@ static void draw_ascii( const catacurses::window &w, overmap_draw_data_t &data )
     const tripoint_abs_omt &orig = view.origin_pos;
     const tripoint_abs_omt &cursor_pos = view.cursor_pos;
     const std::vector<tripoint_abs_omt> &display_path = data.display_path;
-    bool blink = uistate.overmap_show_overlays;
+    bool blink = mp_active_uistate().overmap_show_overlays;
 
     const int om_map_width = OVERMAP_WINDOW_WIDTH;
     const int om_map_height = OVERMAP_WINDOW_HEIGHT;
@@ -969,12 +969,12 @@ static void draw_ascii( const catacurses::window &w, overmap_draw_data_t &data )
 
     oter_display_lru lru_cache;
     oter_display_options oter_opts( orig, sight_points );
-    oter_opts.show_weather = ( uistate.overmap_debug_weather || uistate.overmap_visible_weather ) &&
+    oter_opts.show_weather = ( mp_active_uistate().overmap_debug_weather || mp_active_uistate().overmap_visible_weather ) &&
                              cursor_pos.z() == OVERMAP_HEIGHT;
     oter_opts.show_pc = true;
     oter_opts.debug_scent = data.debug_scent;
-    oter_opts.show_map_revealed = uistate.overmap_show_revealed_omts;
-    oter_opts.showhordes = uistate.overmap_show_hordes;
+    oter_opts.show_map_revealed = mp_active_uistate().overmap_show_revealed_omts;
+    oter_opts.showhordes = mp_active_uistate().overmap_show_hordes;
     oter_opts.show_explored = data.show_explored;
 
     std::string &sZoneName = oter_opts.sZoneName;
@@ -1009,13 +1009,13 @@ static void draw_ascii( const catacurses::window &w, overmap_draw_data_t &data )
 
     point_rel_omt s_begin;
     point_rel_omt s_end;
-    if( blink && uistate.place_special ) {
-        for( const overmap_special_terrain &s_ter : uistate.place_special->preview_terrains() ) {
+    if( blink && mp_active_uistate().place_special ) {
+        for( const overmap_special_terrain &s_ter : mp_active_uistate().place_special->preview_terrains() ) {
             // Preview should only yield the terrains on the zero z-level
             cata_assert( s_ter.p.z() == 0 );
 
-            const point_rel_omt rp( om_direction::rotate( s_ter.p.xy(), uistate.omedit_rotation ) );
-            const oter_id oter = s_ter.terrain->get_rotated( uistate.omedit_rotation );
+            const point_rel_omt rp( om_direction::rotate( s_ter.p.xy(), mp_active_uistate().omedit_rotation ) );
+            const oter_id oter = s_ter.terrain->get_rotated( mp_active_uistate().omedit_rotation );
 
             special_cache.insert( std::make_pair( rp, std::make_pair( oter->get_symbol( om_vision_level::full ),
                                                   oter->get_color( om_vision_level::full ) ) ) );
@@ -1122,7 +1122,7 @@ static void draw_ascii( const catacurses::window &w, overmap_draw_data_t &data )
             std::tie( ter_sym, ter_color ) = oter_symbol_and_color( omp, oter_args, oter_opts, &lru_cache );
 
             // Are we debugging monster groups?
-            if( blink && uistate.overmap_debug_mongroup ) {
+            if( blink && mp_active_uistate().overmap_debug_mongroup ) {
                 // TODO Check if this tile is a target of the currently highlighted horde.
                 std::vector<std::unordered_map<tripoint_abs_ms, horde_entity>*> hordes = overmap_buffer.hordes_at(
                             omp );
@@ -1156,11 +1156,11 @@ static void draw_ascii( const catacurses::window &w, overmap_draw_data_t &data )
             }
 
             // Preview for place_terrain or place_special
-            if( uistate.place_terrain || uistate.place_special ) {
-                if( blink && uistate.place_terrain && omp.xy() == cursor_pos.xy() ) {
-                    ter_color = uistate.place_terrain->get_color( om_vision_level::full );
-                    ter_sym = uistate.place_terrain->get_symbol( om_vision_level::full );
-                } else if( blink && uistate.place_special ) {
+            if( mp_active_uistate().place_terrain || mp_active_uistate().place_special ) {
+                if( blink && mp_active_uistate().place_terrain && omp.xy() == cursor_pos.xy() ) {
+                    ter_color = mp_active_uistate().place_terrain->get_color( om_vision_level::full );
+                    ter_sym = mp_active_uistate().place_terrain->get_symbol( om_vision_level::full );
+                } else if( blink && mp_active_uistate().place_special ) {
                     const point_rel_omt from_center = omp.xy() - cursor_pos.xy();
                     if( from_center.x() >= s_begin.x() && from_center.x() <= s_end.x() &&
                         from_center.y() >= s_begin.y() && from_center.y() <= s_end.y() ) {
@@ -1178,7 +1178,7 @@ static void draw_ascii( const catacurses::window &w, overmap_draw_data_t &data )
                 }
             }
 
-            if( omp.xy() == cursor_pos.xy() && !uistate.place_special ) {
+            if( omp.xy() == cursor_pos.xy() && !mp_active_uistate().place_special ) {
                 ccur_ter = cur_ter;
                 mvwputch_hi( w, point( i, j ), ter_color, ter_sym );
             } else {
@@ -1187,7 +1187,7 @@ static void draw_ascii( const catacurses::window &w, overmap_draw_data_t &data )
         }
     }
 
-    if( cursor_pos.z() == 0 && uistate.overmap_show_city_labels ) {
+    if( cursor_pos.z() == 0 && mp_active_uistate().overmap_show_city_labels ) {
         draw_city_labels( w, cursor_pos );
         draw_camp_labels( w, cursor_pos );
     }
@@ -1238,7 +1238,7 @@ static void draw_ascii( const catacurses::window &w, overmap_draw_data_t &data )
         corner_text.emplace_back( c_yellow, _( "WEATHER MODE" ) );
     }
 
-    if( uistate.overmap_show_map_notes ) {
+    if( mp_active_uistate().overmap_show_map_notes ) {
         const std::string &note_text = overmap_buffer.note( cursor_pos );
         if( !note_text.empty() ) {
             const std::tuple<char, nc_color, size_t> note_info = get_note_display_info(
@@ -1304,7 +1304,7 @@ static void draw_ascii( const catacurses::window &w, overmap_draw_data_t &data )
     }
 
     // draw nice crosshair around the cursor
-    if( blink && !uistate.place_terrain && !uistate.place_special ) {
+    if( blink && !mp_active_uistate().place_terrain && !mp_active_uistate().place_special ) {
         wattron( w, c_light_gray );
         mvwaddch( w, point( om_half_width - 1, om_half_height - 1 ), LINE_OXXO );
         mvwaddch( w, point( om_half_width + 1, om_half_height - 1 ), LINE_OOXX );
@@ -1326,7 +1326,7 @@ static void draw( overmap_draw_data_t &data )
 #if defined( TILES )
     if( use_tiles && use_tiles_overmap ) {
         redraw_info = tiles_redraw_info { mp_active_overmap_view().cursor_pos,
-                                           uistate.overmap_show_overlays };
+                                           mp_active_uistate().overmap_show_overlays };
         werase( g->w_overmap );
         // trigger the actual redraw code in sdltiles.cpp
         wnoutrefresh( g->w_overmap );
@@ -1624,8 +1624,8 @@ static bool search( const ui_adaptor &om_ui, tripoint_abs_omt &curs,
         om_ui.invalidate_ui();
         ui_manager::redraw();
         action = ctxt.handle_input( get_option<int>( "BLINK_SPEED" ) );
-        if( uistate.overmap_blinking ) {
-            uistate.overmap_show_overlays = !uistate.overmap_show_overlays;
+        if( mp_active_uistate().overmap_blinking ) {
+            mp_active_uistate().overmap_show_overlays = !mp_active_uistate().overmap_show_overlays;
         }
         if( action == "NEXT_TAB" ) {
             i = ( i + 1 ) % locations.size();
@@ -1703,20 +1703,20 @@ static void place_ter_or_special( const ui_adaptor &om_ui, tripoint_abs_omt &cur
         ctxt.register_action( "ANY_INPUT" );
 
         if( terrain ) {
-            uistate.place_terrain = &oter_id( pmenu.ret ).obj();
+            mp_active_uistate().place_terrain = &oter_id( pmenu.ret ).obj();
         } else {
-            uistate.place_special = oslist[pmenu.ret];
+            mp_active_uistate().place_special = oslist[pmenu.ret];
         }
         // TODO: Unify these things.
-        const bool can_rotate = terrain ? uistate.place_terrain->is_rotatable() :
-                                uistate.place_special->is_rotatable();
+        const bool can_rotate = terrain ? mp_active_uistate().place_terrain->is_rotatable() :
+                                mp_active_uistate().place_special->is_rotatable();
 
-        uistate.omedit_rotation = om_direction::type::none;
+        mp_active_uistate().omedit_rotation = om_direction::type::none;
         // If user chose an already rotated submap, figure out its direction
         if( terrain && can_rotate ) {
             for( om_direction::type r : om_direction::all ) {
-                if( uistate.place_terrain->id.id() == uistate.place_terrain->get_rotated( r ) ) {
-                    uistate.omedit_rotation = r;
+                if( mp_active_uistate().place_terrain->id.id() == mp_active_uistate().place_terrain->get_rotated( r ) ) {
+                    mp_active_uistate().omedit_rotation = r;
                     break;
                 }
             }
@@ -1728,21 +1728,21 @@ static void place_ter_or_special( const ui_adaptor &om_ui, tripoint_abs_omt &cur
                 // NOLINTNEXTLINE(cata-use-named-point-constants)
                 mvwprintz( w_editor, point( 1, 1 ), c_white, _( "Place overmap terrain:" ) );
                 mvwprintz( w_editor, point( 1, 2 ), c_light_blue, "                         " );
-                mvwprintz( w_editor, point( 1, 2 ), c_light_blue, uistate.place_terrain->id.c_str() );
+                mvwprintz( w_editor, point( 1, 2 ), c_light_blue, mp_active_uistate().place_terrain->id.c_str() );
             } else {
                 mvwprintz( w_editor, point::south_east, c_white, _( "Place overmap special:" ) );
                 mvwprintz( w_editor, point( 1, 2 ), c_light_blue, "                         " );
-                mvwprintz( w_editor, point( 1, 2 ), c_light_blue, uistate.place_special->id.c_str() );
+                mvwprintz( w_editor, point( 1, 2 ), c_light_blue, mp_active_uistate().place_special->id.c_str() );
             }
-            const std::string &rotation = om_direction::name( uistate.omedit_rotation );
+            const std::string &rotation = om_direction::name( mp_active_uistate().omedit_rotation );
 
             mvwprintz( w_editor, point( 1, 3 ), c_light_gray, "                         " );
             mvwprintz( w_editor, point( 1, 3 ), c_light_gray, _( "Rotation: %s %s" ), rotation,
                        can_rotate ? "" : _( "(fixed)" ) );
             fold_and_print( w_editor, point( 1, 5 ), getmaxx( w_editor ) - 2, c_red,
                             _( "Highlighted regions already have map content generated.  Their overmap id will change, but not their contents." ) );
-            if( ( terrain && uistate.place_terrain->is_rotatable() ) ||
-                ( !terrain && uistate.place_special->is_rotatable() ) ) {
+            if( ( terrain && mp_active_uistate().place_terrain->is_rotatable() ) ||
+                ( !terrain && mp_active_uistate().place_special->is_rotatable() ) ) {
                 mvwprintz( w_editor, point( 1, 10 ), c_white, _( "[%s] Rotate" ),
                            ctxt.get_desc( "ROTATE" ) );
             }
@@ -1780,30 +1780,30 @@ static void place_ter_or_special( const ui_adaptor &om_ui, tripoint_abs_omt &cur
                 om_ui.mark_resize();
             } else if( action == "CONFIRM" || action == "CONFIRM_MULTIPLE" ) { // Actually modify the overmap
                 if( terrain ) {
-                    overmap_buffer.ter_set( curs, uistate.place_terrain->id.id() );
+                    overmap_buffer.ter_set( curs, mp_active_uistate().place_terrain->id.id() );
                     overmap_buffer.set_seen( curs, om_vision_level::full );
                 } else {
                     if( std::optional<std::vector<tripoint_abs_omt>> used_points =
-                            overmap_buffer.place_special( *uistate.place_special, curs,
-                                                          uistate.omedit_rotation, false, true ) ) {
+                            overmap_buffer.place_special( *mp_active_uistate().place_special, curs,
+                                                          mp_active_uistate().omedit_rotation, false, true ) ) {
                         for( const tripoint_abs_omt &pos : *used_points ) {
                             overmap_buffer.set_seen( pos, om_vision_level::full );
                         }
                     }
                 }
             } else if( action == "ROTATE" && can_rotate ) {
-                uistate.omedit_rotation = om_direction::turn_right( uistate.omedit_rotation );
+                mp_active_uistate().omedit_rotation = om_direction::turn_right( mp_active_uistate().omedit_rotation );
                 if( terrain ) {
-                    uistate.place_terrain = &uistate.place_terrain->get_rotated( uistate.omedit_rotation ).obj();
+                    mp_active_uistate().place_terrain = &mp_active_uistate().place_terrain->get_rotated( mp_active_uistate().omedit_rotation ).obj();
                 }
             }
-            if( uistate.overmap_blinking ) {
-                uistate.overmap_show_overlays = !uistate.overmap_show_overlays;
+            if( mp_active_uistate().overmap_blinking ) {
+                mp_active_uistate().overmap_show_overlays = !mp_active_uistate().overmap_show_overlays;
             }
         } while( action != "CONFIRM" && action != "QUIT" );
 
-        uistate.place_terrain = nullptr;
-        uistate.place_special = nullptr;
+        mp_active_uistate().place_terrain = nullptr;
+        mp_active_uistate().place_special = nullptr;
     }
 }
 
@@ -2073,8 +2073,8 @@ static tripoint_abs_omt display()
 {
     // HACK: Remove saved land use code uistate for people who might have accidentally turned it on previously, before it was debug-only
     // Remove after 0.J.
-    if( uistate.overmap_show_land_use_codes && !debug_mode ) {
-        uistate.overmap_show_land_use_codes = !uistate.overmap_show_land_use_codes;
+    if( mp_active_uistate().overmap_show_land_use_codes && !debug_mode ) {
+        mp_active_uistate().overmap_show_land_use_codes = !mp_active_uistate().overmap_show_land_use_codes;
     }
 
     map &here = get_map();
@@ -2217,7 +2217,7 @@ static tripoint_abs_omt display()
             }
         }
         if( const std::optional<tripoint_rel_omt> vec = ictxt.get_direction_rel_omt( action ) ) {
-            int scroll_d = uistate.overmap_fast_scroll ? fast_scroll_offset : 1;
+            int scroll_d = mp_active_uistate().overmap_fast_scroll ? fast_scroll_offset : 1;
 
             curs += vec->xy().raw() *
                     scroll_d; // TODO: Make += etc. available with corresponding relative coordinates.
@@ -2297,7 +2297,7 @@ static tripoint_abs_omt display()
                 if( try_travel_to_destination( player_character, curs, player_character.omt_path.front(),
                                                driving ) ) {
                     action = "QUIT";
-                    if( uistate.overmap_fast_travel ) {
+                    if( mp_active_uistate().overmap_fast_travel ) {
                         keep_overmap_ui = true;
                     }
                 }
@@ -2323,51 +2323,51 @@ static tripoint_abs_omt display()
             if( same_path_selected && !player_character.omt_path.empty() ) {
                 if( try_travel_to_destination( player_character, curs, curs, driving ) ) {
                     action = "QUIT";
-                    if( uistate.overmap_fast_travel ) {
+                    if( mp_active_uistate().overmap_fast_travel ) {
                         keep_overmap_ui = true;
                     }
                 }
             }
         } else if( action == "TOGGLE_BLINKING" ) {
-            uistate.overmap_blinking = !uistate.overmap_blinking;
+            mp_active_uistate().overmap_blinking = !mp_active_uistate().overmap_blinking;
             // if we turn off overmap blinking, show overlays and explored status
-            if( !uistate.overmap_blinking ) {
-                uistate.overmap_show_overlays = true;
+            if( !mp_active_uistate().overmap_blinking ) {
+                mp_active_uistate().overmap_show_overlays = true;
             } else {
                 data.show_explored = true;
             }
         } else if( action == "TOGGLE_OVERLAYS" ) {
             // if we are currently blinking, turn blinking off.
-            if( uistate.overmap_blinking ) {
-                uistate.overmap_blinking = false;
-                uistate.overmap_show_overlays = false;
+            if( mp_active_uistate().overmap_blinking ) {
+                mp_active_uistate().overmap_blinking = false;
+                mp_active_uistate().overmap_show_overlays = false;
                 data.show_explored = false;
             } else {
-                uistate.overmap_show_overlays = !uistate.overmap_show_overlays;
+                mp_active_uistate().overmap_show_overlays = !mp_active_uistate().overmap_show_overlays;
                 data.show_explored = !data.show_explored;
             }
         } else if( action == "TOGGLE_LAND_USE_CODES" && debug_mode ) {
-            uistate.overmap_show_land_use_codes = !uistate.overmap_show_land_use_codes;
+            mp_active_uistate().overmap_show_land_use_codes = !mp_active_uistate().overmap_show_land_use_codes;
         } else if( action == "TOGGLE_MAP_NOTES" ) {
-            uistate.overmap_show_map_notes = !uistate.overmap_show_map_notes;
+            mp_active_uistate().overmap_show_map_notes = !mp_active_uistate().overmap_show_map_notes;
         } else if( action == "TOGGLE_HORDES" ) {
-            uistate.overmap_show_hordes = !uistate.overmap_show_hordes;
+            mp_active_uistate().overmap_show_hordes = !mp_active_uistate().overmap_show_hordes;
         } else if( action == "TOGGLE_CITY_LABELS" ) {
-            uistate.overmap_show_city_labels = !uistate.overmap_show_city_labels;
+            mp_active_uistate().overmap_show_city_labels = !mp_active_uistate().overmap_show_city_labels;
         } else if( action == "TOGGLE_MAP_REVEALS" ) {
-            uistate.overmap_show_revealed_omts = !uistate.overmap_show_revealed_omts;
+            mp_active_uistate().overmap_show_revealed_omts = !mp_active_uistate().overmap_show_revealed_omts;
         } else if( action == "TOGGLE_EXPLORED" ) {
             overmap_buffer.toggle_explored( curs );
         } else if( action == "TOGGLE_OVERMAP_WEATHER" ) {
             if( here.is_outside( get_player_character().pos_bub() ) ) {
-                uistate.overmap_visible_weather = !uistate.overmap_visible_weather;
+                mp_active_uistate().overmap_visible_weather = !mp_active_uistate().overmap_visible_weather;
             }
         } else if( action == "TOGGLE_FAST_SCROLL" ) {
-            uistate.overmap_fast_scroll = !uistate.overmap_fast_scroll;
+            mp_active_uistate().overmap_fast_scroll = !mp_active_uistate().overmap_fast_scroll;
         } else if( action == "TOGGLE_FOREST_TRAILS" ) {
-            uistate.overmap_show_forest_trails = !uistate.overmap_show_forest_trails;
+            mp_active_uistate().overmap_show_forest_trails = !mp_active_uistate().overmap_show_forest_trails;
         } else if( action == "TOGGLE_FAST_TRAVEL" ) {
-            uistate.overmap_fast_travel = !uistate.overmap_fast_travel;
+            mp_active_uistate().overmap_fast_travel = !mp_active_uistate().overmap_fast_travel;
         } else if( action == "SEARCH" ) {
             if( !search( *ui, curs, orig ) ) {
                 continue;
@@ -2389,15 +2389,15 @@ static tripoint_abs_omt display()
         } else if( action == "MISSIONS" ) {
             g->list_missions();
         } else if( action == "COLLAPSE_OVERMAP_SIDEBAR_HEADERS" ) {
-            uistate.overmap_sidebar_state.set_all( false );
+            mp_active_uistate().overmap_sidebar_state.set_all( false );
         } else if( action == "EXPAND_OVERMAP_SIDEBAR_HEADERS" ) {
-            uistate.overmap_sidebar_state.set_all( true );
+            mp_active_uistate().overmap_sidebar_state.set_all( true );
         }
 
         std::chrono::time_point<std::chrono::steady_clock> now = std::chrono::steady_clock::now();
         if( now > last_blink + std::chrono::milliseconds( get_option<int>( "BLINK_SPEED" ) ) ) {
-            if( uistate.overmap_blinking ) {
-                uistate.overmap_show_overlays = !uistate.overmap_show_overlays;
+            if( mp_active_uistate().overmap_blinking ) {
+                mp_active_uistate().overmap_show_overlays = !mp_active_uistate().overmap_show_overlays;
             }
             last_blink = now;
         }
@@ -2533,8 +2533,8 @@ std::pair<std::string, nc_color> oter_display_lru::get_symbol_and_color( const o
     }
     // Ok, we found something
     if( info ) {
-        ret.second = info->get_color( vision, uistate.overmap_show_land_use_codes );
-        ret.first = info->get_symbol( vision, uistate.overmap_show_land_use_codes );
+        ret.second = info->get_color( vision, mp_active_uistate().overmap_show_land_use_codes );
+        ret.first = info->get_symbol( vision, mp_active_uistate().overmap_show_land_use_codes );
     }
     return ret;
 }
@@ -2559,7 +2559,7 @@ std::pair<std::string, nc_color> oter_symbol_and_color( const tripoint_abs_omt &
     }
 
     // TODO unify and encapsulate to a single check
-    const bool debug_horde = uistate.overmap_debug_mongroup ||
+    const bool debug_horde = mp_active_uistate().overmap_debug_mongroup ||
                              player_character.has_trait( trait_DEBUG_CLAIRVOYANCE );
     const bool can_see_horde = overmap_ui::get_and_assign_los( args.los, player_character, omp,
                                opts.sight_points ) || debug_horde ;
@@ -2571,7 +2571,7 @@ std::pair<std::string, nc_color> oter_symbol_and_color( const tripoint_abs_omt &
         // Display player pos, should always be visible
         ret.second = player_character.symbol_color();
         ret.first = "@";
-    } else if( opts.show_weather && ( uistate.overmap_debug_weather ||
+    } else if( opts.show_weather && ( mp_active_uistate().overmap_debug_weather ||
                                       overmap_ui::get_and_assign_los( args.los_sky, player_character, omp, opts.sight_points * 2 ) ) ) {
         const weather_type_id type = overmap_ui::get_weather_at_point( omp );
         ret.second = type->map_color;
@@ -2601,7 +2601,7 @@ std::pair<std::string, nc_color> oter_symbol_and_color( const tripoint_abs_omt &
         ret.first = "*";
         ret.second = c_red;
         opts.drawn_mission = true;
-    } else if( blink && uistate.overmap_show_map_notes && overmap_buffer.has_note( omp ) ) {
+    } else if( blink && mp_active_uistate().overmap_show_map_notes && overmap_buffer.has_note( omp ) ) {
         // Display notes in all situations, even when not seen
         std::tie( ret.first, ret.second,
                   std::ignore ) = overmap_ui::get_note_display_info( overmap_buffer.note( omp ) );
@@ -2677,14 +2677,14 @@ std::pair<std::string, nc_color> oter_symbol_and_color( const tripoint_abs_omt &
         oter_vision::blended_omt here = oter_vision::get_blended_omt_info( omp, args.vision );
         ret.first = here.sym;
         ret.second = here.color;
-    } else if( !uistate.overmap_show_forest_trails && cur_ter &&
+    } else if( !mp_active_uistate().overmap_show_forest_trails && cur_ter &&
                ( cur_ter->get_type_id() == oter_type_forest_trail ) ) {
         // If forest trails shouldn't be displayed, and this is a forest trail, then
         // instead render it like a forest.
         ret = lru ? lru->get_symbol_and_color( oter_forest.id(),
         args.vision ) : std::pair<std::string, nc_color> {
-            oter_forest->get_symbol( args.vision, uistate.overmap_show_land_use_codes ),
-            oter_forest->get_color( args.vision, uistate.overmap_show_land_use_codes )
+            oter_forest->get_symbol( args.vision, mp_active_uistate().overmap_show_land_use_codes ),
+            oter_forest->get_color( args.vision, mp_active_uistate().overmap_show_land_use_codes )
         };
         if( opts.show_explored && overmap_buffer.is_explored( omp ) ) {
             ret.second = c_dark_gray;
@@ -2692,8 +2692,8 @@ std::pair<std::string, nc_color> oter_symbol_and_color( const tripoint_abs_omt &
     } else {
         // Nothing special, but is visible to the player.
         ret = lru ? lru->get_symbol_and_color( cur_ter, args.vision ) : std::pair<std::string, nc_color> {
-            cur_ter->get_symbol( args.vision, uistate.overmap_show_land_use_codes ),
-            cur_ter->get_color( args.vision, uistate.overmap_show_land_use_codes )
+            cur_ter->get_symbol( args.vision, mp_active_uistate().overmap_show_land_use_codes ),
+            cur_ter->get_color( args.vision, mp_active_uistate().overmap_show_land_use_codes )
         };
         if( opts.show_explored && overmap_buffer.is_explored( omp ) ) {
             ret.second = c_dark_gray;
@@ -2743,9 +2743,9 @@ void ui::omap::display_hordes()
     g->overmap_data = overmap_ui::overmap_draw_data_t();
     overmap_view_state &view = reset_overmap_view();
     view.origin_pos = get_player_character().pos_abs_omt();
-    uistate.overmap_debug_mongroup = true;
+    mp_active_uistate().overmap_debug_mongroup = true;
     overmap_ui::display();
-    uistate.overmap_debug_mongroup = false;
+    mp_active_uistate().overmap_debug_mongroup = false;
 }
 
 void ui::omap::display_weather()
@@ -2755,9 +2755,9 @@ void ui::omap::display_weather()
     tripoint_abs_omt pos = get_player_character().pos_abs_omt();
     pos.z() = OVERMAP_HEIGHT;
     view.origin_pos = pos;
-    uistate.overmap_debug_weather = true;
+    mp_active_uistate().overmap_debug_weather = true;
     overmap_ui::display();
-    uistate.overmap_debug_weather = false;
+    mp_active_uistate().overmap_debug_weather = false;
 }
 
 void ui::omap::display_visible_weather()
@@ -2767,9 +2767,9 @@ void ui::omap::display_visible_weather()
     tripoint_abs_omt pos = get_player_character().pos_abs_omt();
     pos.z() = OVERMAP_HEIGHT;
     view.origin_pos = pos;
-    uistate.overmap_visible_weather = true;
+    mp_active_uistate().overmap_visible_weather = true;
     overmap_ui::display();
-    uistate.overmap_visible_weather = false;
+    mp_active_uistate().overmap_visible_weather = false;
 }
 
 void ui::omap::display_scents()

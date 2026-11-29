@@ -1019,7 +1019,7 @@ void fire_step_complete_distraction( const std::string &interrupt_msg,
         add_msg( m_info, no_watch_msg );
         return;
     }
-    if( !uistate.distraction_craft_step_complete ) {
+    if( !mp_active_uistate().distraction_craft_step_complete ) {
         add_msg( m_info, interrupt_msg );
         return;
     }

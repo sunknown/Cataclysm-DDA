@@ -4313,7 +4313,7 @@ const std::vector<debug_action_entry> &all_actions()
             debug_menu_index::FORGET_ALL_ITEMS, translate_marker( "Forget items" ), "item forget", "Player", []()
             {
                 add_msg( m_info, _( "Recipe debug: forget items." ) );
-                uistate.read_items.clear();
+                mp_active_uistate().read_items.clear();
                 add_msg( m_bad, _( "You don't know about any items anymore." ) );
             }
         },

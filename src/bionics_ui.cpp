@@ -98,7 +98,7 @@ struct bionic_sort_less {
         const bionic_data &lbd = lhs->info();
         const bionic_data &rbd = rhs->info();
 
-        switch( uistate.bionic_sort_mode ) {
+        switch( mp_active_uistate().bionic_sort_mode ) {
             case bionic_ui_sort_mode::nsort:
             case bionic_ui_sort_mode::NONE:
                 //use installation order
@@ -305,7 +305,7 @@ static void draw_bionics_titlebar( const catacurses::window &window, avatar *p,
                                   ctxt.get_desc( "REASSIGN" ), ctxt.get_desc( "NEXT_TAB" ), ctxt.get_desc( "TOGGLE_SAFE_FUEL" ),
                                   ctxt.get_desc( "TOGGLE_SPRITE" ), ctxt.get_desc( "TOGGLE_SHUTDOWN" ) );
     desc_append += string_format( _( " [<color_yellow>%s</color>] Sort: %s" ), ctxt.get_desc( "SORT" ),
-                                  sort_mode_str( uistate.bionic_sort_mode ) );
+                                  sort_mode_str( mp_active_uistate().bionic_sort_mode ) );
     std::string desc;
     if( mode == REASSIGNING ) {
         desc = _( "Reassigning.  Select a bionic to reassign or press [<color_yellow>SPACE</color>] to cancel." );
@@ -907,7 +907,7 @@ void avatar::power_bionics()
                 tmp->show_sprite = !tmp->show_sprite;
             }
         } else if( action == "SORT" ) {
-            uistate.bionic_sort_mode = pick_sort_mode();
+            mp_active_uistate().bionic_sort_mode = pick_sort_mode();
             // FIXME: is there a better way to resort?
             active = filtered_bionics( *my_bionics, TAB_ACTIVE );
             passive = filtered_bionics( *my_bionics, TAB_PASSIVE );

@@ -2917,7 +2917,7 @@ std::pair<std::string, bool> cata_tiles::get_omt_id_rotation_and_subtile(
             cur_ter = info.id;
         }
 
-        if( !uistate.overmap_show_forest_trails &&
+        if( !mp_active_uistate().overmap_show_forest_trails &&
             ( cur_ter->get_type_id() == oter_type_forest_trail ) ) {
             return oter_id( "forest" );
         }
@@ -3053,10 +3053,10 @@ void cata_tiles::draw_om( const point &dest, const tripoint_abs_omt &center_abs_
     const int sight_points = !has_debug_vision ?
                              you.overmap_modified_sight_range( g->light_level( you.posz() ) ) :
                              100;
-    const bool showhordes = uistate.overmap_show_hordes;
-    const bool show_map_revealed = uistate.overmap_show_revealed_omts;
+    const bool showhordes = mp_active_uistate().overmap_show_hordes;
+    const bool show_map_revealed = mp_active_uistate().overmap_show_revealed_omts;
     std::unordered_set<tripoint_abs_omt> &revealed_highlights = get_avatar().map_revealed_omts;
-    const bool viewing_weather = uistate.overmap_debug_weather || uistate.overmap_visible_weather;
+    const bool viewing_weather = mp_active_uistate().overmap_debug_weather || mp_active_uistate().overmap_visible_weather;
     const bool draw_overlays = blink || fast_traveling;
     o = origin.xy().raw();
 
@@ -3077,7 +3077,7 @@ void cata_tiles::draw_om( const point &dest, const tripoint_abs_omt &center_abs_
 
             const om_vision_level vision = overmap_buffer.seen( omp );
             const bool los = overmap_buffer.seen_more_than( omp, om_vision_level::details ) &&
-                             ( you.overmap_los( omp, sight_points ) || uistate.overmap_debug_mongroup ||
+                             ( you.overmap_los( omp, sight_points ) || mp_active_uistate().overmap_debug_mongroup ||
                                you.has_trait( trait_DEBUG_CLAIRVOYANCE ) );
             // the full string from the ter_id including _north etc.
             std::string id;
@@ -3088,7 +3088,7 @@ void cata_tiles::draw_om( const point &dest, const tripoint_abs_omt &center_abs_
 
             if( viewing_weather ) {
                 const tripoint_abs_omt omp_sky( omp.xy(), OVERMAP_HEIGHT );
-                if( uistate.overmap_debug_weather ||
+                if( mp_active_uistate().overmap_debug_weather ||
                     you.overmap_los( omp_sky, sight_points * 2 ) ) {
                     id = overmap_ui::get_weather_at_point( omp_sky ).c_str();
                     category = TILE_CATEGORY::OVERMAP_WEATHER;
@@ -3124,7 +3124,7 @@ void cata_tiles::draw_om( const point &dest, const tripoint_abs_omt &center_abs_
             }
 
             if( vision != om_vision_level::unseen ) {
-                if( draw_overlays && uistate.overmap_debug_mongroup ) {
+                if( draw_overlays && mp_active_uistate().overmap_debug_mongroup ) {
                     std::vector<std::unordered_map<tripoint_abs_ms, horde_entity>*> hordes = overmap_buffer.hordes_at(
                                 omp );
                     if( !hordes.empty() ) {
@@ -3200,7 +3200,7 @@ void cata_tiles::draw_om( const point &dest, const tripoint_abs_omt &center_abs_
                     }
                 }
             }
-            if( ( uistate.place_terrain || uistate.place_special ) &&
+            if( ( mp_active_uistate().place_terrain || mp_active_uistate().place_special ) &&
                 overmap_ui::is_generated_omt( omp.xy() ) ) {
                 // Highlight areas that already have been generated
                 draw_from_id_string( "highlight", omp, 0, 0, lit_level::LIT, false );
@@ -3219,7 +3219,7 @@ void cata_tiles::draw_om( const point &dest, const tripoint_abs_omt &center_abs_
                 }
             }
 
-            if( draw_overlays && uistate.overmap_show_map_notes ) {
+            if( draw_overlays && mp_active_uistate().overmap_show_map_notes ) {
                 if( overmap_buffer.has_note( omp ) ) {
                     nc_color ter_color = c_black;
                     std::string ter_sym = " ";
@@ -3239,8 +3239,8 @@ void cata_tiles::draw_om( const point &dest, const tripoint_abs_omt &center_abs_
         }
     }
 
-    if( uistate.place_terrain ) {
-        const oter_str_id &terrain_id = uistate.place_terrain->id;
+    if( mp_active_uistate().place_terrain ) {
+        const oter_str_id &terrain_id = mp_active_uistate().place_terrain->id;
         const oter_t &terrain = *terrain_id;
         std::string id = terrain.get_type_id().str();
         int rotation;
@@ -3249,11 +3249,11 @@ void cata_tiles::draw_om( const point &dest, const tripoint_abs_omt &center_abs_
         draw_from_id_string( id, global_omt_to_draw_position( center_pos ), subtile, rotation,
                              lit_level::LOW, true );
     }
-    if( uistate.place_special ) {
-        for( const overmap_special_terrain &s_ter : uistate.place_special->preview_terrains() ) {
+    if( mp_active_uistate().place_special ) {
+        for( const overmap_special_terrain &s_ter : mp_active_uistate().place_special->preview_terrains() ) {
             if( s_ter.p.z() == 0 ) {
-                const point_rel_omt rp( om_direction::rotate( s_ter.p.xy(), uistate.omedit_rotation ) );
-                oter_id rotated_id = s_ter.terrain->get_rotated( uistate.omedit_rotation );
+                const point_rel_omt rp( om_direction::rotate( s_ter.p.xy(), mp_active_uistate().omedit_rotation ) );
+                oter_id rotated_id = s_ter.terrain->get_rotated( mp_active_uistate().omedit_rotation );
                 const oter_t &terrain = *rotated_id;
                 std::string id = terrain.get_type_id().str();
                 int rotation;
@@ -3316,7 +3316,7 @@ void cata_tiles::draw_om( const point &dest, const tripoint_abs_omt &center_abs_
         }
     }
 
-    if( !viewing_weather && uistate.overmap_show_city_labels ) {
+    if( !viewing_weather && mp_active_uistate().overmap_show_city_labels ) {
 
         const auto abs_sm_to_draw_label = [&]( const tripoint_abs_sm & city_pos, const int label_length ) {
             const point_abs_omt omt_pos = global_omt_to_draw_position( project_to<coords::omt>
@@ -3374,7 +3374,7 @@ void cata_tiles::draw_om( const point &dest, const tripoint_abs_omt &center_abs_
         notes_window_text.emplace_back( c_yellow, _( "WEATHER MODE" ) );
     }
 
-    if( uistate.overmap_show_map_notes ) {
+    if( mp_active_uistate().overmap_show_map_notes ) {
         const std::string &note_text = overmap_buffer.note( center_pos );
         if( !note_text.empty() ) {
             const std::tuple<char, nc_color, size_t> note_info = overmap_ui::get_note_display_info(

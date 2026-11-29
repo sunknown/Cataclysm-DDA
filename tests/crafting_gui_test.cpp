@@ -18,9 +18,11 @@
 #include "npc.h"
 #include "recipe_dictionary.h"
 #include "game.h"
+#include "game_test_helper.h"
 #include "item.h"
 #include "map.h"
 #include "map_helpers.h"
+#include "mp/mp_context.h"
 #include "options_helpers.h"
 #include "player_helpers.h"
 #include "proficiency.h"
@@ -1064,9 +1066,9 @@ TEST_CASE( "result_info_varsize_poor_fit_warning", "[crafting][gui][result_info]
 
 static void clear_recipe_ui_state()
 {
-    uistate.hidden_recipes.clear();
-    uistate.expanded_recipes.clear();
-    uistate.read_recipes.clear();
+    mp_active_uistate().hidden_recipes.clear();
+    mp_active_uistate().expanded_recipes.clear();
+    mp_active_uistate().read_recipes.clear();
 }
 
 TEST_CASE( "build_recipe_list_hides_hidden", "[crafting][gui][recipe_list]" )
@@ -1079,7 +1081,7 @@ TEST_CASE( "build_recipe_list_hides_hidden", "[crafting][gui][recipe_list]" )
     std::vector<const recipe *> picking = { cudgel, tallow };
     recipe_subset available = make_subset( picking );
 
-    uistate.hidden_recipes.insert( recipe_cudgel_test_no_tools );
+    mp_active_uistate().hidden_recipes.insert( recipe_cudgel_test_no_tools );
 
     std::map<const recipe *, availability> cache;
     recipe_list_data result = build_recipe_list( picking, false, false,
@@ -1091,6 +1093,47 @@ TEST_CASE( "build_recipe_list_hides_hidden", "[crafting][gui][recipe_list]" )
     CHECK( result.num_hidden == 1 );
 }
 
+// The ImGui crafting menu cannot be driven by the session harness (its filter
+// prompt blocks the seat and its action keys never reach process_action), so
+// the recipe half of OB-17 is pinned at the list builder the menu calls.
+TEST_CASE( "recipe_list_reads_the_active_seats_hidden_set", "[mp][uistate]" )
+{
+    restore_active_state restore;
+    mp_ensure_player_context();
+    game_test_helper::reset_player_slots();
+    mp_sync_context_count();
+    g->add_player_slot().set_body();
+    mp_sync_context_count();
+    REQUIRE( g->contexts.size() == 2 );
+
+    mp_activate_player( 0 );
+    Character &guy = setup_character();
+    const recipe *cudgel = &recipe_cudgel_test_no_tools.obj();
+    std::vector<const recipe *> picking = { cudgel };
+    recipe_subset available = make_subset( picking );
+    std::map<const recipe *, availability> cache;
+
+    mp_context_uistate( 0 ).hidden_recipes.insert( recipe_cudgel_test_no_tools );
+    mp_context_uistate( 1 ).hidden_recipes.clear();
+
+    mp_activate_player( 0 );
+    recipe_list_data seat0 = build_recipe_list( picking, false, true, guy, false, nullptr,
+                             false, false, cache, available );
+    CHECK( seat0.entries.empty() );
+    CHECK( seat0.num_hidden == 1 );
+
+    mp_activate_player( 1 );
+    recipe_list_data seat1 = build_recipe_list( picking, false, true, guy, false, nullptr,
+                             false, false, cache, available );
+    CHECK( seat1.entries.size() == 1 );
+    CHECK( seat1.num_hidden == 0 );
+
+    mp_context_uistate( 0 ).hidden_recipes.clear();
+    mp_activate_player( 0 );
+    game_test_helper::reset_player_slots();
+    mp_sync_context_count();
+}
+
 TEST_CASE( "build_recipe_list_skip_hidden_filter", "[crafting][gui][recipe_list]" )
 {
     clear_recipe_ui_state();
@@ -1100,7 +1143,7 @@ TEST_CASE( "build_recipe_list_skip_hidden_filter", "[crafting][gui][recipe_list]
     std::vector<const recipe *> picking = { cudgel };
     recipe_subset available = make_subset( picking );
 
-    uistate.hidden_recipes.insert( recipe_cudgel_test_no_tools );
+    mp_active_uistate().hidden_recipes.insert( recipe_cudgel_test_no_tools );
 
     std::map<const recipe *, availability> cache;
     recipe_list_data result = build_recipe_list( picking, true, false,
@@ -1156,7 +1199,7 @@ TEST_CASE( "build_recipe_list_expands_nested", "[crafting][gui][recipe_list]" )
     // available_recipes must contain the child recipe for expansion to include it
     recipe_subset available = make_subset( { nested, cudgel } );
 
-    uistate.expanded_recipes.insert( recipe_test_nested_weapons );
+    mp_active_uistate().expanded_recipes.insert( recipe_test_nested_weapons );
 
     std::map<const recipe *, availability> cache;
     recipe_list_data result = build_recipe_list( picking, false, false,

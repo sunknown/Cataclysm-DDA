@@ -417,9 +417,6 @@ extern bool add_key_to_quick_shortcuts( int key, const std::string &category, bo
 //The one and only game instance
 std::unique_ptr<game> g;
 
-//The one and only uistate instance
-uistatedata uistate;
-
 bool is_valid_in_w_terrain( const point_rel_ms &p )
 {
     return p.x() >= 0 && p.x() < TERRAIN_WINDOW_WIDTH && p.y() >= 0 && p.y() < TERRAIN_WINDOW_HEIGHT;
@@ -2608,7 +2605,7 @@ std::pair<tripoint_rel_omt, tripoint_rel_omt> game::mouse_edge_scrolling( input_
 tripoint_rel_ms game::mouse_edge_scrolling_terrain( input_context &ctxt )
 {
     std::pair<tripoint_rel_ms, tripoint_rel_ms> ret = mouse_edge_scrolling( ctxt,
-            std::max( DEFAULT_TILESET_ZOOM / uistate.tileset_zoom, 1 ),
+            std::max( DEFAULT_TILESET_ZOOM / mp_active_uistate().tileset_zoom, 1 ),
             last_mouse_edge_scroll_vector_terrain, g->is_tileset_isometric() );
     last_mouse_edge_scroll_vector_terrain = ret.second;
     last_mouse_edge_scroll_vector_overmap = tripoint_rel_omt::zero;
@@ -4117,7 +4114,7 @@ void game::mon_info_update( )
         }
     }
 
-    if( uistate.distraction_hostile_spotted && newseen > mostseen ) {
+    if( mp_active_uistate().distraction_hostile_spotted && newseen > mostseen ) {
         if( newseen - mostseen == 1 ) {
             if( !new_seen_mon.empty() ) {
                 monster &critter = *new_seen_mon.back();
@@ -6445,7 +6442,7 @@ look_around_result game::look_around(
     mp_active_context().in_look_mode = true;
     const tripoint_rel_ms prev_offset = u.view_offset;
 #if defined(TILES)
-    const int prev_tileset_zoom = uistate.tileset_zoom;
+    const int prev_tileset_zoom = mp_active_uistate().tileset_zoom;
     while( is_moving_zone && square_dist( start_point, end_point ) > 256 / get_zoom() &&
            get_zoom() != 4 ) {
         zoom_out();
@@ -6686,65 +6683,65 @@ static constexpr int MAXIMUM_ZOOM_LEVEL = 4;
 void game::zoom_out()
 {
 #if defined(TILES)
-    if( uistate.tileset_zoom > MAXIMUM_ZOOM_LEVEL ) {
-        uistate.tileset_zoom = uistate.tileset_zoom / 2;
+    if( mp_active_uistate().tileset_zoom > MAXIMUM_ZOOM_LEVEL ) {
+        mp_active_uistate().tileset_zoom = mp_active_uistate().tileset_zoom / 2;
     } else {
-        uistate.tileset_zoom = 64;
+        mp_active_uistate().tileset_zoom = 64;
     }
-    rescale_tileset( uistate.tileset_zoom );
+    rescale_tileset( mp_active_uistate().tileset_zoom );
 #endif
 }
 
 void game::zoom_out_overmap()
 {
 #if defined(TILES)
-    if( uistate.overmap_tileset_zoom > MAXIMUM_ZOOM_LEVEL ) {
-        uistate.overmap_tileset_zoom /= 2;
+    if( mp_active_uistate().overmap_tileset_zoom > MAXIMUM_ZOOM_LEVEL ) {
+        mp_active_uistate().overmap_tileset_zoom /= 2;
     } else {
-        uistate.overmap_tileset_zoom = 64;
+        mp_active_uistate().overmap_tileset_zoom = 64;
     }
-    overmap_tilecontext->set_draw_scale( uistate.overmap_tileset_zoom );
+    overmap_tilecontext->set_draw_scale( mp_active_uistate().overmap_tileset_zoom );
 #endif
 }
 
 void game::zoom_in()
 {
 #if defined(TILES)
-    if( uistate.tileset_zoom == 64 ) {
-        uistate.tileset_zoom = MAXIMUM_ZOOM_LEVEL;
+    if( mp_active_uistate().tileset_zoom == 64 ) {
+        mp_active_uistate().tileset_zoom = MAXIMUM_ZOOM_LEVEL;
     } else {
-        uistate.tileset_zoom = uistate.tileset_zoom * 2;
+        mp_active_uistate().tileset_zoom = mp_active_uistate().tileset_zoom * 2;
     }
-    rescale_tileset( uistate.tileset_zoom );
+    rescale_tileset( mp_active_uistate().tileset_zoom );
 #endif
 }
 
 void game::zoom_in_overmap()
 {
 #if defined(TILES)
-    if( uistate.overmap_tileset_zoom == 64 ) {
-        uistate.overmap_tileset_zoom = MAXIMUM_ZOOM_LEVEL;
+    if( mp_active_uistate().overmap_tileset_zoom == 64 ) {
+        mp_active_uistate().overmap_tileset_zoom = MAXIMUM_ZOOM_LEVEL;
     } else {
-        uistate.overmap_tileset_zoom *= 2;
+        mp_active_uistate().overmap_tileset_zoom *= 2;
     }
-    overmap_tilecontext->set_draw_scale( uistate.overmap_tileset_zoom );
+    overmap_tilecontext->set_draw_scale( mp_active_uistate().overmap_tileset_zoom );
 #endif
 }
 
 void game::reset_zoom()
 {
 #if defined(TILES)
-    uistate.tileset_zoom = DEFAULT_TILESET_ZOOM;
-    rescale_tileset( uistate.tileset_zoom );
+    mp_active_uistate().tileset_zoom = DEFAULT_TILESET_ZOOM;
+    rescale_tileset( mp_active_uistate().tileset_zoom );
 #endif // TILES
 }
 
 void game::set_zoom( const int level )
 {
 #if defined(TILES)
-    if( uistate.tileset_zoom != level ) {
-        uistate.tileset_zoom = level;
-        rescale_tileset( uistate.tileset_zoom );
+    if( mp_active_uistate().tileset_zoom != level ) {
+        mp_active_uistate().tileset_zoom = level;
+        rescale_tileset( mp_active_uistate().tileset_zoom );
     }
 #else
     static_cast<void>( level );
@@ -6754,9 +6751,9 @@ void game::set_zoom( const int level )
 void game::set_overmap_zoom( const int level )
 {
 #if defined(TILES)
-    if( uistate.overmap_tileset_zoom != level ) {
-        uistate.overmap_tileset_zoom = level;
-        overmap_tilecontext->set_draw_scale( uistate.overmap_tileset_zoom );
+    if( mp_active_uistate().overmap_tileset_zoom != level ) {
+        mp_active_uistate().overmap_tileset_zoom = level;
+        overmap_tilecontext->set_draw_scale( mp_active_uistate().overmap_tileset_zoom );
     }
 #else
     static_cast<void>( level );
@@ -6766,7 +6763,7 @@ void game::set_overmap_zoom( const int level )
 int game::get_zoom() const
 {
 #if defined(TILES)
-    return uistate.tileset_zoom;
+    return mp_active_uistate().tileset_zoom;
 #else
     return DEFAULT_TILESET_ZOOM;
 #endif

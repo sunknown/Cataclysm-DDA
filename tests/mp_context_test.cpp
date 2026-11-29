@@ -264,7 +264,7 @@ TEST_CASE( "uistate_transfer_save_roundtrip_always_targets_slot_zero", "[mp][men
     std::ostringstream ui_out;
     {
         JsonOut jsout( ui_out );
-        uistate.serialize( jsout );
+        mp_context_uistate( 0 ).serialize( jsout );
     }
     const std::string doc = ui_out.str();
     const JsonObject jo = json_loader::from_string( doc ).get_object();
@@ -285,7 +285,7 @@ TEST_CASE( "uistate_transfer_save_roundtrip_always_targets_slot_zero", "[mp][men
     // Load it back with seat 1 still active: the reader must target slot 0 too.
     mp_context_transfer_save( 0 ).saved_area = 42;
     mp_context_transfer_save( 0 ).pane.filter = "clobbered";
-    uistate.deserialize( jo );
+    mp_context_uistate( 0 ).deserialize( jo );
 
     CHECK( mp_context_transfer_save( 0 ).saved_area == 4 );
     CHECK( mp_context_transfer_save( 0 ).pane.filter == "slot zero left" );
@@ -306,7 +306,7 @@ TEST_CASE( "uistate_transfer_save_roundtrip_always_targets_slot_zero", "[mp][men
     mp_context_transfer_save( 0 ).saved_area_right = 12;
     const std::string old_json =
         R"({"transfer_save_saved_area": 2, "transfer_save_active_left": false})";
-    uistate.deserialize( json_loader::from_string( old_json ).get_object() );
+    mp_context_uistate( 0 ).deserialize( json_loader::from_string( old_json ).get_object() );
 
     CHECK( mp_context_transfer_save( 0 ).saved_area == 2 );
     CHECK_FALSE( mp_context_transfer_save( 0 ).active_left );
@@ -864,6 +864,14 @@ TEST_CASE( "each_seat_has_its_own_uistate", "[mp][uistate]" )
     a.reset_ui_state();
     CHECK( a.ui_state().gethistory( "item_filter" ).empty() );
     CHECK( a.ui_state().distraction_noise );
+}
+
+TEST_CASE( "each_seat_has_its_own_distraction_flags", "[mp][uistate]" )
+{
+    player_context a;
+    player_context b;
+    a.ui_state().distraction_noise = false;
+    CHECK( b.ui_state().distraction_noise );
 }
 
 TEST_CASE( "each_seat_has_its_own_inventory_defaults", "[mp][uistate]" )

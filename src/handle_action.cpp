@@ -3060,7 +3060,7 @@ bool game::do_regular_action( action_id &act, avatar &player_character,
 
         case ACTION_MAP:
             if( !here.is_outside( player_character.pos_bub() ) ) {
-                uistate.overmap_visible_weather = false;
+                mp_active_uistate().overmap_visible_weather = false;
             }
             if( you_know_where_you_are() ) {
                 ui::omap::display();

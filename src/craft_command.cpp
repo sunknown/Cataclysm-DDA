@@ -259,16 +259,16 @@ void craft_command::execute( bool only_cache_comps )
     crafter->last_batch = batch_size;
     crafter->lastrecipe = rec->ident();
 
-    const auto iter = std::find( uistate.recent_recipes.begin(), uistate.recent_recipes.end(),
+    const auto iter = std::find( mp_active_uistate().recent_recipes.begin(), mp_active_uistate().recent_recipes.end(),
                                  rec->ident() );
-    if( iter != uistate.recent_recipes.end() ) {
-        uistate.recent_recipes.erase( iter );
+    if( iter != mp_active_uistate().recent_recipes.end() ) {
+        mp_active_uistate().recent_recipes.erase( iter );
     }
 
-    uistate.recent_recipes.push_back( rec->ident() );
+    mp_active_uistate().recent_recipes.push_back( rec->ident() );
 
-    if( uistate.recent_recipes.size() > 20 ) {
-        uistate.recent_recipes.erase( uistate.recent_recipes.begin() );
+    if( mp_active_uistate().recent_recipes.size() > 20 ) {
+        mp_active_uistate().recent_recipes.erase( mp_active_uistate().recent_recipes.begin() );
     }
 }
 

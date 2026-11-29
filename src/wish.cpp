@@ -309,7 +309,7 @@ void debug_menu::wishmutate( Character *you )
         c++;
     }
     wmenu.desired_bounds = { -1.0, -1.0, 1.0, 1.0 };
-    wmenu.selected = uistate.wishmutate_selected;
+    wmenu.selected = mp_active_uistate().wishmutate_selected;
     wish_mutate_callback cb;
     cb.you = you;
     wmenu.callback = &cb;
@@ -346,7 +346,7 @@ void debug_menu::wishmutate( Character *you )
                 } while( !you->has_permanent_trait( mstr ) && rc < 10 );
             }
             cb.msg = string_format( _( "%s Mutation changes: %d" ), mstr.c_str(), rc );
-            uistate.wishmutate_selected = wmenu.selected;
+            mp_active_uistate().wishmutate_selected = wmenu.selected;
             if( rc != 0 ) {
                 for( size_t i = 0; i < cb.vTraits.size(); i++ ) {
                     uilist_entry &entry = wmenu.entries[ i ];
@@ -793,7 +793,7 @@ class wish_monster_callback: public uilist_callback
 static void setup_wishmonster( uilist &pick_a_monster, std::vector<const mtype *> &mtypes )
 {
     pick_a_monster.desired_bounds = { -1.0, -1.0, 1.0, 1.0 };
-    pick_a_monster.selected = uistate.wishmonster_selected;
+    pick_a_monster.selected = mp_active_uistate().wishmonster_selected;
     int i = 0;
     for( const mtype &montype : MonsterGenerator::generator().get_all_mtypes() ) {
         pick_a_monster.addentry( i, true, 0, montype.nname() );
@@ -913,7 +913,7 @@ void debug_menu::wishmonster( const std::optional<tripoint_bub_ms> &p )
                 if( num_spawned == 0 ) {
                     cb.msg += _( "\nTarget location is not suitable for placing this kind of monster.  Choose a different target or [i]ncrease the groups size." );
                 }
-                uistate.wishmonster_selected = wmenu.selected;
+                mp_active_uistate().wishmonster_selected = wmenu.selected;
             }
         }
     } while( wmenu.ret >= 0 );
@@ -1194,7 +1194,7 @@ void debug_menu::wishitem( Character *you, const tripoint_bub_ms &pos )
         { "SCROLL_DESC_DOWN", translation() },
     };
     wmenu.desired_bounds = { -1.0, -1.0, 1.0, 1.0 };
-    wmenu.selected = uistate.wishitem_selected;
+    wmenu.selected = mp_active_uistate().wishitem_selected;
     wish_item_callback cb( itypes, ivariants, snipped_id_str );
     wmenu.callback = &cb;
 
@@ -1264,7 +1264,7 @@ void debug_menu::wishitem( Character *you, const tripoint_bub_ms &pos )
                                             ctxt.get_desc( "UILIST.QUIT" ) );
                 }
             }
-            uistate.wishitem_selected = wmenu.selected;
+            mp_active_uistate().wishitem_selected = wmenu.selected;
             if( canceled || amount <= 0 ) {
                 amount = prev_amount;
             }

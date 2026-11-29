@@ -226,16 +226,16 @@ item_tab_data::item_tab_data( const std::string &title ) : tab_data( title )
 void item_tab_data::init( const Character &you, map &m )
 {
     find_nearby_items( you, m );
-    if( uistate.list_item_filter_active ) {
-        filter = uistate.list_item_filter;
+    if( mp_active_uistate().list_item_filter_active ) {
+        filter = mp_active_uistate().list_item_filter;
     }
-    if( uistate.list_item_priority_active ) {
-        filter_priority_plus = uistate.list_item_priority;
+    if( mp_active_uistate().list_item_priority_active ) {
+        filter_priority_plus = mp_active_uistate().list_item_priority;
     }
-    if( uistate.list_item_downvote_active ) {
-        filter_priority_minus = uistate.list_item_downvote;
+    if( mp_active_uistate().list_item_downvote_active ) {
+        filter_priority_minus = mp_active_uistate().list_item_downvote;
     }
-    sort_flags = static_cast<surroundings_menu_sort_flags>( uistate.vmenu_item_sort );
+    sort_flags = static_cast<surroundings_menu_sort_flags>( mp_active_uistate().vmenu_item_sort );
     apply_filter();
     if( !filtered_list.empty() ) {
         selected_entry = filtered_list.front();
@@ -300,8 +300,8 @@ void item_tab_data::find_nearby_items( const Character &you, map &m )
 void item_tab_data::reset_filter()
 {
     filter = std::string();
-    uistate.list_item_filter = std::string();
-    uistate.list_item_filter_active = false;
+    mp_active_uistate().list_item_filter = std::string();
+    mp_active_uistate().list_item_filter_active = false;
     filtered_list = item_list;
 }
 
@@ -309,12 +309,12 @@ void item_tab_data::apply_filter()
 {
     filtered_list.clear();
 
-    uistate.list_item_filter = filter;
-    uistate.list_item_priority = filter_priority_plus;
-    uistate.list_item_downvote = filter_priority_minus;
-    uistate.vmenu_item_sort = static_cast<int>( sort_flags );
+    mp_active_uistate().list_item_filter = filter;
+    mp_active_uistate().list_item_priority = filter_priority_plus;
+    mp_active_uistate().list_item_downvote = filter_priority_minus;
+    mp_active_uistate().vmenu_item_sort = static_cast<int>( sort_flags );
 
-    auto filter_function = item_filter_from_string( uistate.list_item_filter );
+    auto filter_function = item_filter_from_string( mp_active_uistate().list_item_filter );
 
     // first apply regular filter
     std::copy_if( item_list.begin(), item_list.end(),
@@ -329,9 +329,9 @@ void item_tab_data::apply_filter()
     } );
 
     // then apply priorities
-    priority_plus_end = list_filter_high_priority( filtered_list, uistate.list_item_priority );
+    priority_plus_end = list_filter_high_priority( filtered_list, mp_active_uistate().list_item_priority );
     priority_minus_start = list_filter_low_priority( filtered_list, priority_plus_end + 1,
-                           uistate.list_item_downvote );
+                           mp_active_uistate().list_item_downvote );
 }
 
 int item_tab_data::get_max_entity_width()
@@ -393,15 +393,15 @@ void item_tab_data::priority_popup( bool high )
     prio_filter = popup.query();
 
     if( high ) {
-        uistate.list_item_priority_active = !prio_filter.empty();
+        mp_active_uistate().list_item_priority_active = !prio_filter.empty();
     } else {
-        uistate.list_item_downvote_active = !prio_filter.empty();
+        mp_active_uistate().list_item_downvote_active = !prio_filter.empty();
     }
 }
 
 void item_tab_data::set_filter_active( bool active ) const
 {
-    uistate.list_item_filter_active = active;
+    mp_active_uistate().list_item_filter_active = active;
 }
 
 monster_tab_data::monster_tab_data( const std::string &title ) :
@@ -425,10 +425,10 @@ monster_tab_data::monster_tab_data( const std::string &title ) :
 void monster_tab_data::init( const Character &you )
 {
     find_nearby_monsters( you );
-    if( uistate.list_monster_filter_active ) {
-        filter = uistate.monster_filter;
+    if( mp_active_uistate().list_monster_filter_active ) {
+        filter = mp_active_uistate().monster_filter;
     }
-    sort_flags = static_cast<surroundings_menu_sort_flags>( uistate.vmenu_monster_sort );
+    sort_flags = static_cast<surroundings_menu_sort_flags>( mp_active_uistate().vmenu_monster_sort );
     apply_filter();
     if( !filtered_list.empty() ) {
         selected_entry = filtered_list.front();
@@ -458,18 +458,18 @@ void monster_tab_data::find_nearby_monsters( const Character &you )
 void monster_tab_data::reset_filter()
 {
     filter = std::string();
-    uistate.monster_filter = std::string();
-    uistate.list_monster_filter_active = false;
+    mp_active_uistate().monster_filter = std::string();
+    mp_active_uistate().list_monster_filter_active = false;
     filtered_list = monster_list;
 }
 
 void monster_tab_data::apply_filter()
 {
     filtered_list.clear();
-    uistate.monster_filter = filter;
-    uistate.vmenu_monster_sort = static_cast<int>( sort_flags );
+    mp_active_uistate().monster_filter = filter;
+    mp_active_uistate().vmenu_monster_sort = static_cast<int>( sort_flags );
 
-    auto filter_function = creature_filter_from_string( uistate.monster_filter );
+    auto filter_function = creature_filter_from_string( mp_active_uistate().monster_filter );
 
     // first apply regular filter
     std::copy_if( monster_list.begin(), monster_list.end(), std::back_inserter( filtered_list ),
@@ -528,7 +528,7 @@ void monster_tab_data::move_selection( const int amount )
 
 void monster_tab_data::set_filter_active( bool active ) const
 {
-    uistate.list_monster_filter_active = active;
+    mp_active_uistate().list_monster_filter_active = active;
 }
 
 bool monster_tab_data::can_fire_at_selected( avatar &you, int max_gun_range ) const
@@ -576,10 +576,10 @@ terfurn_tab_data::terfurn_tab_data( const std::string &title ) :
 void terfurn_tab_data::init( const Character &you, map &m )
 {
     find_nearby_terfurn( you, m );
-    if( uistate.list_terfurn_filter_active ) {
-        filter = uistate.terfurn_filter;
+    if( mp_active_uistate().list_terfurn_filter_active ) {
+        filter = mp_active_uistate().terfurn_filter;
     }
-    sort_flags = static_cast<surroundings_menu_sort_flags>( uistate.vmenu_terfurn_sort );
+    sort_flags = static_cast<surroundings_menu_sort_flags>( mp_active_uistate().vmenu_terfurn_sort );
     apply_filter();
     if( !filtered_list.empty() ) {
         selected_entry = filtered_list.front();
@@ -645,18 +645,18 @@ void terfurn_tab_data::find_nearby_terfurn( const Character &you, map &m )
 void terfurn_tab_data::reset_filter()
 {
     filter = std::string();
-    uistate.terfurn_filter = std::string();
-    uistate.list_terfurn_filter_active = false;
+    mp_active_uistate().terfurn_filter = std::string();
+    mp_active_uistate().list_terfurn_filter_active = false;
     filtered_list = terfurn_list;
 }
 
 void terfurn_tab_data::apply_filter()
 {
     filtered_list.clear();
-    uistate.terfurn_filter = filter;
-    uistate.vmenu_terfurn_sort = static_cast<int>( sort_flags );
+    mp_active_uistate().terfurn_filter = filter;
+    mp_active_uistate().vmenu_terfurn_sort = static_cast<int>( sort_flags );
 
-    auto filter_function = terfurn_filter_from_string( uistate.terfurn_filter );
+    auto filter_function = terfurn_filter_from_string( mp_active_uistate().terfurn_filter );
 
     // first apply regular filter
     std::copy_if( terfurn_list.begin(), terfurn_list.end(), std::back_inserter( filtered_list ),
@@ -716,7 +716,7 @@ void terfurn_tab_data::move_selection( const int amount )
 
 void terfurn_tab_data::set_filter_active( bool active ) const
 {
-    uistate.list_terfurn_filter_active = active;
+    mp_active_uistate().list_terfurn_filter_active = active;
 }
 
 surroundings_menu::surroundings_menu( avatar &you, map &m, std::optional<tripoint_bub_ms> &path_end,
@@ -733,7 +733,7 @@ surroundings_menu::surroundings_menu( avatar &you, map &m, std::optional<tripoin
     terfurn_data.init( you, m );
 
     highlight_new = get_option<bool>( "HIGHLIGHT_UNREAD_ITEMS" );
-    switch_tab = uistate.vmenu_tab;
+    switch_tab = mp_active_uistate().vmenu_tab;
     if( you.get_wielded_item() ) {
         max_gun_range = you.get_wielded_item()->gun_range( &you );
     }
@@ -786,16 +786,16 @@ void surroundings_menu::draw_category_separator( const std::string &category,
 // return content_newness based on if item is known and nested items are known
 static content_newness check_items_newness( const item *itm )
 {
-    if( !uistate.read_items.count( itm->typeId() ) ) {
+    if( !mp_active_uistate().read_items.count( itm->typeId() ) ) {
         return content_newness::NEW;
     }
-    return itm->get_contents().get_content_newness( uistate.read_items );
+    return itm->get_contents().get_content_newness( mp_active_uistate().read_items );
 }
 
 // add item and all visible nested items inside to known items
 static void mark_items_read_rec( const item *itm )
 {
-    uistate.read_items.insert( itm->typeId() );
+    mp_active_uistate().read_items.insert( itm->typeId() );
     for( const item *child : itm->all_known_contents() ) {
         mark_items_read_rec( child );
     }
@@ -1272,7 +1272,7 @@ void surroundings_menu::execute()
         }
     }
 
-    uistate.vmenu_tab = selected_tab;
+    mp_active_uistate().vmenu_tab = selected_tab;
 }
 
 void surroundings_menu::get_filter()

@@ -1086,7 +1086,7 @@ void hacking_activity_actor::finish( player_activity &act, Character &who )
                 }
                 const tripoint_bub_ms pTank = *pTank_;
                 const std::optional<tripoint_bub_ms> pGasPump = iexamine::getGasPumpByNumber( examp,
-                        uistate.ags_pay_gas_selected_pump );
+                        mp_active_uistate().ags_pay_gas_selected_pump );
                 if( pGasPump && iexamine::toPumpFuel( pTank, *pGasPump, tankUnits ) ) {
                     who.add_msg_if_player( _( "You hack the terminal and route all available fuel to your pump!" ) );
                     sounds::sound( examp, 6, sounds::sound_t::activity,
@@ -5774,7 +5774,7 @@ void consume_activity_actor::start( player_activity &act, Character &guy )
         ret_val<edible_rating> ret = player_character.will_eat( it, true );
         if( !ret.success() ) {
             was_canceled = true;
-            uistate.consume_uistate.clear();
+            mp_active_uistate().consume_uistate.clear();
         } else {
             moves = to_moves<int>( guy.get_consume_time( it ) );
         }
@@ -5823,13 +5823,13 @@ void consume_activity_actor::finish( player_activity &act, Character & )
     }
 
     if( act.id() == ACT_FIRSTAID && consume_loc ) {
-        uistate.consume_uistate.consume_menu_selected_items = { consume_loc };
+        mp_active_uistate().consume_uistate.consume_menu_selected_items = { consume_loc };
     }
 
     if( !avatar_action::eat_here( player_character ) && reprompt_consume_menu ) {
         mp_active_open_menu() = []() {
             avatar_action::eat_or_use( get_avatar(),
-                                       game_menus::inv::consume( uistate.consume_uistate.consume_menu_comestype ) );
+                                       game_menus::inv::consume( mp_active_uistate().consume_uistate.consume_menu_comestype ) );
         };
     }
 }
@@ -5837,7 +5837,7 @@ void consume_activity_actor::finish( player_activity &act, Character & )
 void consume_activity_actor::canceled( player_activity &, Character &who )
 {
     if( who.is_avatar() ) {
-        uistate.consume_uistate.clear();
+        mp_active_uistate().consume_uistate.clear();
     }
 }
 
@@ -10424,7 +10424,7 @@ void firstaid_activity_actor::finish( player_activity &act, Character &who )
     if( who.is_avatar() ) {
         mp_active_open_menu() = []() {
             avatar_action::eat_or_use( get_avatar(),
-                                       game_menus::inv::consume( uistate.consume_uistate.consume_menu_comestype ) );
+                                       game_menus::inv::consume( mp_active_uistate().consume_uistate.consume_menu_comestype ) );
         };
     }
 }
@@ -10432,7 +10432,7 @@ void firstaid_activity_actor::finish( player_activity &act, Character &who )
 void firstaid_activity_actor::canceled( player_activity &, Character &who )
 {
     if( who.is_avatar() ) {
-        uistate.consume_uistate.clear();
+        mp_active_uistate().consume_uistate.clear();
     }
 }
 

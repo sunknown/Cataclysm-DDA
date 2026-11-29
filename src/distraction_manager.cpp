@@ -20,7 +20,7 @@ namespace distraction_manager
 namespace
 {
 struct configurable_distraction {
-    bool *state;
+    bool uistatedata::*state;
     std::string name;
     std::string description;
     bool is_toggle = false;
@@ -30,23 +30,23 @@ struct configurable_distraction {
 static const std::vector<configurable_distraction> &get_configurable_distractions()
 {
     static const std::vector<configurable_distraction> configurable_distractions = {
-        {&uistate.distraction_noise,           translate_marker( "Noise" ),                        translate_marker( "This distraction will interrupt your activity when you hear a noise." )},
-        {&uistate.distraction_pain,            translate_marker( "Pain" ),                         translate_marker( "This distraction will interrupt your activity when you feel pain." )},
-        {&uistate.distraction_attack,          translate_marker( "Attack" ),                       translate_marker( "This distraction will interrupt your activity when you're attacked." )},
-        {&uistate.distraction_hostile_close,   translate_marker( "Hostile is dangerously close" ), translate_marker( "This distraction will interrupt your activity when a hostile comes within 5 tiles from you." )},
-        {&uistate.distraction_hostile_spotted, translate_marker( "Hostile spotted" ),              translate_marker( "This distraction will interrupt your activity when you spot a hostile." )},
-        {&uistate.distraction_conversation,    translate_marker( "Conversation" ),                 translate_marker( "This distraction will interrupt your activity when someone starts a conversation with you." )},
-        {&uistate.distraction_asthma,          translate_marker( "Asthma" ),                       translate_marker( "This distraction will interrupt your activity when you suffer an asthma attack." )},
-        {&uistate.distraction_dangerous_field, translate_marker( "Dangerous field" ),              translate_marker( "This distraction will interrupt your activity when you're standing in a dangerous field." )},
-        {&uistate.distraction_weather_change,  translate_marker( "Weather change" ),               translate_marker( "This distraction will interrupt your activity when weather changes to dangerous." )},
-        {&uistate.distraction_hunger,          translate_marker( "Hunger" ),                       translate_marker( "This distraction will interrupt your activity when you're at risk of starving." )},
-        {&uistate.distraction_thirst,          translate_marker( "Thirst" ),                       translate_marker( "This distraction will interrupt your activity when you're dangerously dehydrated." )},
-        {&uistate.distraction_temperature,     translate_marker( "Temperature" ),                  translate_marker( "This distraction will interrupt your activity when your temperature is very high or very low." )},
-        {&uistate.distraction_mutation,        translate_marker( "Mutation" ),                     translate_marker( "This distraction will interrupt your activity when you gain or lose a mutation." )},
-        {&uistate.distraction_oxygen,          translate_marker( "Asphyxiation" ),                 translate_marker( "This distraction will interrupt your activity when you can't breathe." )},
-        {&uistate.distraction_withdrawal,      translate_marker( "Withdrawal" ),                  translate_marker( "This distraction will interrupt your activity when you have withdrawals." )},
-        {&uistate.distraction_craft_step_complete, translate_marker( "Craft step complete" ),      translate_marker( "This distraction will interrupt your activity when an unattended crafting step completes." )},
-        {&uistate.distraction_all,             translate_marker( "Toggle all" ),                   translate_marker( "Toggle all distractions" ), true }
+        {&uistatedata::distraction_noise,           translate_marker( "Noise" ),                        translate_marker( "This distraction will interrupt your activity when you hear a noise." )},
+        {&uistatedata::distraction_pain,            translate_marker( "Pain" ),                         translate_marker( "This distraction will interrupt your activity when you feel pain." )},
+        {&uistatedata::distraction_attack,          translate_marker( "Attack" ),                       translate_marker( "This distraction will interrupt your activity when you're attacked." )},
+        {&uistatedata::distraction_hostile_close,   translate_marker( "Hostile is dangerously close" ), translate_marker( "This distraction will interrupt your activity when a hostile comes within 5 tiles from you." )},
+        {&uistatedata::distraction_hostile_spotted, translate_marker( "Hostile spotted" ),              translate_marker( "This distraction will interrupt your activity when you spot a hostile." )},
+        {&uistatedata::distraction_conversation,    translate_marker( "Conversation" ),                 translate_marker( "This distraction will interrupt your activity when someone starts a conversation with you." )},
+        {&uistatedata::distraction_asthma,          translate_marker( "Asthma" ),                       translate_marker( "This distraction will interrupt your activity when you suffer an asthma attack." )},
+        {&uistatedata::distraction_dangerous_field, translate_marker( "Dangerous field" ),              translate_marker( "This distraction will interrupt your activity when you're standing in a dangerous field." )},
+        {&uistatedata::distraction_weather_change,  translate_marker( "Weather change" ),               translate_marker( "This distraction will interrupt your activity when weather changes to dangerous." )},
+        {&uistatedata::distraction_hunger,          translate_marker( "Hunger" ),                       translate_marker( "This distraction will interrupt your activity when you're at risk of starving." )},
+        {&uistatedata::distraction_thirst,          translate_marker( "Thirst" ),                       translate_marker( "This distraction will interrupt your activity when you're dangerously dehydrated." )},
+        {&uistatedata::distraction_temperature,     translate_marker( "Temperature" ),                  translate_marker( "This distraction will interrupt your activity when your temperature is very high or very low." )},
+        {&uistatedata::distraction_mutation,        translate_marker( "Mutation" ),                     translate_marker( "This distraction will interrupt your activity when you gain or lose a mutation." )},
+        {&uistatedata::distraction_oxygen,          translate_marker( "Asphyxiation" ),                 translate_marker( "This distraction will interrupt your activity when you can't breathe." )},
+        {&uistatedata::distraction_withdrawal,      translate_marker( "Withdrawal" ),                  translate_marker( "This distraction will interrupt your activity when you have withdrawals." )},
+        {&uistatedata::distraction_craft_step_complete, translate_marker( "Craft step complete" ),      translate_marker( "This distraction will interrupt your activity when an unattended crafting step completes." )},
+        {&uistatedata::distraction_all,             translate_marker( "Toggle all" ),                   translate_marker( "Toggle all distractions" ), true }
     };
     return configurable_distractions;
 }
@@ -112,11 +112,13 @@ void distraction_manager_gui::show()
 
         for( int i = startPosition; i < number_of_distractions; ++i ) {
             const nc_color line_color = i == currentLine ? hilite( c_white ) : c_white;
-            const nc_color status_color = *( get_configurable_distractions()[i].state ) ? c_light_green :
-                                          c_red;
-            const std::string status_string = *( get_configurable_distractions()[i].state ) ?
-                                              _( "Enabled" ) :
-                                              _( "Disabled" );
+            const nc_color status_color =
+                mp_active_uistate().*( get_configurable_distractions()[i].state ) ? c_light_green :
+                c_red;
+            const std::string status_string =
+                mp_active_uistate().*( get_configurable_distractions()[i].state ) ?
+                _( "Enabled" ) :
+                _( "Disabled" );
 
             // Print distraction types
             mvwprintz( w, point( 1, i - startPosition ), line_color, "%s",
@@ -143,25 +145,25 @@ void distraction_manager_gui::show()
         bool toggle_state;
         if( navigate_ui_list( action, currentLine, 5, number_of_distractions, true ) ) {
         } else if( action == "CONFIRM" || action == "LEFT" || action == "RIGHT" ) {
-            *( get_configurable_distractions()[currentLine].state ) ^= true;
+            mp_active_uistate().*( get_configurable_distractions()[currentLine].state ) ^= true;
             if( get_configurable_distractions()[currentLine].is_toggle ) {
-                toggle_state = uistate.distraction_all;
-                uistate.distraction_noise = toggle_state;
-                uistate.distraction_pain = toggle_state;
-                uistate.distraction_attack = toggle_state;
-                uistate.distraction_hostile_close = toggle_state;
-                uistate.distraction_hostile_spotted = toggle_state;
-                uistate.distraction_conversation = toggle_state;
-                uistate.distraction_asthma = toggle_state;
-                uistate.distraction_dangerous_field = toggle_state;
-                uistate.distraction_weather_change = toggle_state;
-                uistate.distraction_hunger = toggle_state;
-                uistate.distraction_thirst = toggle_state;
-                uistate.distraction_temperature = toggle_state;
-                uistate.distraction_mutation = toggle_state;
-                uistate.distraction_oxygen = toggle_state;
-                uistate.distraction_withdrawal = toggle_state;
-                uistate.distraction_craft_step_complete = toggle_state;
+                toggle_state = mp_active_uistate().distraction_all;
+                mp_active_uistate().distraction_noise = toggle_state;
+                mp_active_uistate().distraction_pain = toggle_state;
+                mp_active_uistate().distraction_attack = toggle_state;
+                mp_active_uistate().distraction_hostile_close = toggle_state;
+                mp_active_uistate().distraction_hostile_spotted = toggle_state;
+                mp_active_uistate().distraction_conversation = toggle_state;
+                mp_active_uistate().distraction_asthma = toggle_state;
+                mp_active_uistate().distraction_dangerous_field = toggle_state;
+                mp_active_uistate().distraction_weather_change = toggle_state;
+                mp_active_uistate().distraction_hunger = toggle_state;
+                mp_active_uistate().distraction_thirst = toggle_state;
+                mp_active_uistate().distraction_temperature = toggle_state;
+                mp_active_uistate().distraction_mutation = toggle_state;
+                mp_active_uistate().distraction_oxygen = toggle_state;
+                mp_active_uistate().distraction_withdrawal = toggle_state;
+                mp_active_uistate().distraction_craft_step_complete = toggle_state;
             }
         }
     }

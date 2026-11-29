@@ -20,6 +20,7 @@
 constexpr int DEFAULT_TILESET_ZOOM = 16;
 
 class item;
+struct inventory_ui_defaults;
 
 struct advanced_inv_pane_save_state {
     public:
@@ -98,8 +99,8 @@ struct advanced_inv_save_state {
         }
 };
 
-extern void save_inv_state( JsonOut &json );
-extern void load_inv_state( const JsonObject &jo );
+void save_inv_state( JsonOut &json, const inventory_ui_defaults &state );
+void load_inv_state( const JsonObject &jo, inventory_ui_defaults &state );
 
 struct overmap_sidebar_uistate {
     bool quickref_header = true;
@@ -325,7 +326,5 @@ uistatedata &mp_active_uistate();
 // A specific seat's UI state, created on first use. Requires g->contexts[slot];
 // does not activate the seat or touch the active avatar.
 uistatedata &mp_context_uistate( size_t slot );
-
-extern uistatedata uistate;
 
 #endif // CATA_SRC_UISTATE_H

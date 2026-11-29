@@ -49,6 +49,7 @@
 #include "map.h"
 #include "mapdata.h"
 #include "messages.h"
+#include "mp/mp_context.h"
 #include "npc.h"
 #include "npctrade.h"
 #include "options.h"
@@ -157,7 +158,7 @@ static item_location inv_internal( Character &u, const inventory_selector_preset
     inv_s.set_hint( hint );
     inv_s.set_display_stats( false );
 
-    const consume_menu_uistate &cm_uistate = uistate.consume_uistate;
+    const consume_menu_uistate &cm_uistate = mp_active_uistate().consume_uistate;
 
     u.inv->restack( u );
 
@@ -221,7 +222,7 @@ static item_location inv_internal( Character &u, const inventory_selector_preset
             inv_s.get_highlighted().locations,
             inv_s.get_filter(), collated, cm_uistate.consume_menu_comestype
         };
-        uistate.consume_uistate = new_state;
+        mp_active_uistate().consume_uistate = new_state;
     }
 
     return location;
@@ -270,7 +271,7 @@ void game_menus::inv::common()
     static const std::set<int> loop_options = { { '\0', '=', 'f', '<', '>'}};
 
     inventory_selector_preset inv_s_p = default_preset;
-    inv_s_p.save_state = &inventory_ui_default_state;
+    inv_s_p.save_state = &mp_active_inventory_defaults().inventory_ui;
     inventory_pick_selector inv_s( you, inv_s_p );
 
     inv_s.set_title( _( "Inventory" ) );
@@ -564,7 +565,7 @@ class pickup_inventory_preset : public inventory_selector_preset
         explicit pickup_inventory_preset( const Character &you,
                                           bool skip_wield_check = false, bool ignore_liquidcont = false ) : you( you ),
             skip_wield_check( skip_wield_check ), ignore_liquidcont( ignore_liquidcont ) {
-            save_state = &pickup_sel_default_state;
+            save_state = &mp_active_inventory_defaults().pickup_sel;
             _pk_type = { pocket_type::LAST };
         }
 
@@ -1083,8 +1084,8 @@ item_location game_menus::inv::consume( const std::string &comestible_type_filte
         return true;
     } );
 
-    uistate.consume_uistate.consume_menu_comestype = comestible_type_filter;
-    const std::string comestible_type = uistate.consume_uistate.consume_menu_comestype;
+    mp_active_uistate().consume_uistate.consume_menu_comestype = comestible_type_filter;
+    const std::string comestible_type = mp_active_uistate().consume_uistate.consume_menu_comestype;
     if( comestible_type == "FOOD" ) {
         preset.set_predicate( []( const item & it ) {
             return ( it.is_comestible() && it.get_comestible()->comesttype == "FOOD" ) ||
@@ -1109,7 +1110,7 @@ item_location game_menus::inv::consume( const std::string &comestible_type_filte
                                       get_consume_needs_hint( you ),
                                       loc, false, true );
     if( returned_location == item_location::nowhere ) {
-        uistate.consume_uistate.clear();
+        mp_active_uistate().consume_uistate.clear();
     }
     return returned_location;
 }
@@ -2529,7 +2530,7 @@ drop_locations game_menus::inv::pickup( const std::set<tripoint_bub_ms> &targets
 {
     avatar &you = get_avatar();
     pickup_inventory_preset preset( you, /*skip_wield_check=*/true, /*ignore_liquidcont=*/true );
-    preset.save_state = &pickup_ui_default_state;
+    preset.save_state = &mp_active_inventory_defaults().pickup_ui;
 
     pickup_selector pick_s( you, preset, _( "ITEMS TO PICK UP" ), targets );
 

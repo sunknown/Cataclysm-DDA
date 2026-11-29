@@ -19,6 +19,7 @@
 #include "item.h"
 #include "item_category.h"
 #include "map.h"
+#include "mp/mp_context.h"
 #include "npc.h"
 #include "npc_opinion.h"
 #include "npctrade.h"
@@ -57,7 +58,7 @@ point _pane_size()
 trade_preset::trade_preset( Character const &you, Character const &trader )
     : _u( you ), _trader( trader )
 {
-    save_state = &inventory_ui_default_state;
+    save_state = &mp_active_inventory_defaults().inventory_ui;
     append_cell(
     [&]( item_location const & loc ) {
         return format_money( npc_trading::trading_price( _trader, _u, { loc, 1 } ) );
