@@ -31,6 +31,7 @@ using ImGuiInputTextFlags = int;
 struct point;
 struct ImVec2;
 struct ImVec4;
+struct ImGuiContext;
 class Font;
 class input_context;
 
@@ -74,6 +75,11 @@ constexpr int min_screen_res_y = 384;
 
 class client
 {
+        // Each client owns its ImGui context. The game has one current context
+        // per process, so the seat that is about to draw makes its own current;
+        // a parked seat's windows and focus then stay out of the other seat's
+        // frame and input (OB-20).
+        ImGuiContext *context_ = nullptr;
         std::vector<int> cata_input_trail;
 #if !defined(TUI) && !defined(MP_SERVER)
         // Backend-active latches for the platform (SDL2/SDL3) and
@@ -93,6 +99,10 @@ class client
                          const std::vector<font_config> &gui_typeface, const std::vector<font_config> &mono_typeface );
 #endif
         ~client();
+
+        // Make this client's context the process-wide current one before any
+        // ImGui call that belongs to it.
+        void make_current();
 
         // display_buffer_w/h drive ImGui layout (DisplaySize). Pass 0 to fall
         // back to the bound target's output size (only valid while a draw scope

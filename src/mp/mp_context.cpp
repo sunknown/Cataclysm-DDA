@@ -7,6 +7,7 @@
 #include "advanced_inv.h"
 #include "auto_note.h"
 #include "auto_pickup.h"
+#include "cata_imgui.h"
 #include "character_creator_ui.h" // character_creator_uistate, for creator_state()
 #include "clzones.h"
 #include "event_bus.h"
@@ -23,6 +24,9 @@
 #include "popup.h" // static_popup's complete definition, for wait_popup
 #include "safemode_ui.h"
 #include "uistate.h" // advanced_inv_save_state's complete definition
+#include "ui_manager.h" // imclient
+
+#include <imgui/imgui.h>
 
 // Out-of-line so the compiler-generated bodies (including the exception-
 // unwind logic the constructor may need) are emitted only here, where
@@ -51,6 +55,7 @@ player_context::~player_context()
     liveview.reset();
     wait_popup.reset();
     overmap_ui.reset();
+    imgui.reset();
     if( previous == &ui_stack ) {
         ui_manager::activate_world_stack();
     } else {
@@ -281,6 +286,34 @@ live_view &mp_active_live_view()
     return *ctx.liveview;
 }
 
+cataimgui::client &mp_active_imgui_client()
+{
+    player_context *const ptr = mp_active_context_ptr();
+    player_context &ctx = ptr != nullptr ? *ptr : mp_active_context();
+
+    // Slot 0 and the backendless test path use the client the curses backend
+    // created at startup; only additional seats own a context.
+    if( ctx.slot_index == 0 && imclient ) {
+        imclient->make_current();
+        return *imclient;
+    }
+
+    if( !ctx.imgui ) {
+        // A new ImGui context starts with the default style; copy slot 0's so
+        // the seat's menus look like the rest of the game.
+        ImGuiStyle style;
+        if( imclient ) {
+            imclient->make_current();
+            style = ImGui::GetStyle();
+        }
+        ctx.imgui = std::make_unique<cataimgui::client>();
+        ImGui::GetStyle() = style;
+    }
+
+    ctx.imgui->make_current();
+    return *ctx.imgui;
+}
+
 std::shared_ptr<ui_adaptor> &mp_active_overmap_ui()
 {
     if( player_context *ctx = mp_active_context_ptr() ) {
@@ -446,6 +479,17 @@ void mp_activate_player( size_t idx )
     ui_manager::set_active_stack( &ctx.ui_stack );
     // 6. View state and input.
     mp_set_active_context( &ctx );
+    // 7. ImGui. The current context is process-wide; point it at this seat's
+    // own client so a direct read (focus, capture flags) before the next
+    // redraw does not see the previous seat's. The client is created lazily by
+    // the first draw, so a seat that never opens an ImGui UI pays nothing.
+    if( idx == 0 ) {
+        if( imclient ) {
+            imclient->make_current();
+        }
+    } else if( ctx.imgui ) {
+        ctx.imgui->make_current();
+    }
 }
 
 void mp_resize_active_context()
@@ -593,6 +637,9 @@ void mp_activate_world()
         ui_manager::set_active_stack( &g->contexts[0].ui_stack );
     }
     mp_set_active_context( &g->contexts[0] );
+    if( imclient ) {
+        imclient->make_current();
+    }
 }
 
 void mp_for_each_context( const std::function<void( player_context & )> &fn )

@@ -9,6 +9,7 @@
 #include "catacharset.h"
 #include "cata_imgui.h"
 #include "mp/mp_cell.h"
+#include "mp/mp_context.h"
 #include "mp/mp_server_mask.h"
 #include "mp/mp_server_screen.h"
 #include "ui_manager.h"
@@ -113,9 +114,12 @@ void mp_imgui_draw_screen()
 
 void mp_imgui_deliver_input( const input_event &ev )
 {
-    if( !imclient || ev.type == input_event_t::timeout ) {
+    if( ev.type == input_event_t::timeout ||
+        ( mp_active_context_ptr() == nullptr && !imclient ) ) {
         return;
     }
+
+    cataimgui::client &imgui = mp_active_imgui_client();
     const bool text = ui_manager::ui_text_entry_active();
     // A text prompt takes its focus and its characters from ImGui frames, not
     // from the input event: a character waits in ImGui's queue until the next
@@ -134,7 +138,7 @@ void mp_imgui_deliver_input( const input_event &ev )
     if( text && !ImGui::GetIO().WantTextInput ) {
         ui_manager::redraw_invalidated();
     }
-    imclient->process_cata_input( ev );
+    imgui.process_cata_input( ev );
     if( text ) {
         ui_manager::redraw_invalidated();
     }

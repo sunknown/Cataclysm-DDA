@@ -27,6 +27,10 @@ namespace auto_pickup
 {
 class player_settings;
 }
+namespace cataimgui
+{
+class client;
+}
 namespace auto_notes
 {
 class auto_note_settings;
@@ -102,6 +106,14 @@ struct player_context {
     // process-wide view let one seat's movement keys move the other seat's
     // cursor and map. Access through mp_active_overmap_view() below.
     overmap_view_state overmap_view; // NOLINT(cata-serialize)
+
+    // This seat's ImGui context. One process-wide client let a parked menu's
+    // windows and input focus leak into the other seat's frame, so one seat's
+    // click typed into the other's console and spawned onto the other's avatar
+    // (OB-20). Slot 0 keeps the backend-created client; other slots create
+    // their own on first use. The active client is made current by
+    // mp_active_imgui_client().
+    std::unique_ptr<cataimgui::client> imgui; // NOLINT(cata-serialize)
 
     // This seat's UI state. One process-wide object used to leak a seat's
     // history, filters, tabs, toggles and recipe sets into the other seat.
@@ -233,6 +245,12 @@ void mp_recenter_context_views();
 // context's ui stack and is destroyed there, so no other player's key can
 // close it.
 live_view &mp_active_live_view();
+// The active seat's ImGui client, made current. Slot 0 (and a session with no
+// context) uses the backend-created global; every other slot creates its own
+// context on first use, with slot 0's style copied so it looks the same. The
+// per-seat context is what keeps a parked seat's windows and input focus out
+// of the active seat's frame and input.
+cataimgui::client &mp_active_imgui_client();
 // The active player's per-context overmap ui_adaptor. Falls back to
 // g->overmap_data.ui when no context is installed -- a defensive branch:
 // every in-tree caller installs a context (single-player too, as contexts[0]),

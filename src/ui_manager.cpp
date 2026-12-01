@@ -14,6 +14,7 @@
 
 #if defined( MP_SERVER )
 #include "mp/mp_server_screen.h"
+#include "mp/mp_context.h"
 #endif
 
 #if defined(EMSCRIPTEN)
@@ -37,6 +38,20 @@ static uint64_t prev_clip_rect_generation = 0;
 #endif
 static ui_stack_t world_stack;
 static ui_stack_t *active_stack = &world_stack;
+
+namespace
+{
+// The client that owns the ImGui frame being drawn. On the server that is the
+// active seat's own context (OB-20); the other backends keep the one client.
+cataimgui::client &imgui_client()
+{
+#if defined( MP_SERVER )
+    return mp_active_imgui_client();
+#else
+    return *imclient;
+#endif
+}
+} // namespace
 
 ui_adaptor::ui_adaptor() : is_imgui( false ), disabling_uis_below( false ),
     is_debug_message_ui( false ),
@@ -410,9 +425,9 @@ void ui_adaptor::redraw_invalidated( )
     // This boolean is needed when a debug error is thrown inside redraw_invalidated
     if( !imgui_frame_started ) {
 #if defined(TILES)
-        imclient->new_frame( buf_w, buf_h );
+        imgui_client().new_frame( buf_w, buf_h );
 #else
-        imclient->new_frame();
+        imgui_client().new_frame();
 #endif
     }
     imgui_frame_started = true;
@@ -423,7 +438,7 @@ void ui_adaptor::redraw_invalidated( )
     on_out_of_scope imgui_frame_balance( [] {
         if( imgui_frame_started )
         {
-            imclient->abort_frame();
+            imgui_client().abort_frame();
             imgui_frame_started = false;
         }
     } );
@@ -539,13 +554,13 @@ void ui_adaptor::redraw_invalidated( )
         // about to be rebuilt. A recovery re-invalidates every adaptor; a bare
         // resize keeps the buffer contents the present path restretches.
         if( imgui_frame_started ) {
-            imclient->abort_frame();
+            imgui_client().abort_frame();
         }
         imgui_frame_started = false;
         return;
     }
 #endif
-    imclient->end_frame();
+    imgui_client().end_frame();
     imgui_frame_started = false;
 
     // if any ImGui window needed to calculate the size of its contents,

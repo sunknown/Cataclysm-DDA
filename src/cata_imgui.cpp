@@ -103,7 +103,10 @@ cataimgui::client::client()
 {
     load_colors();
     IMGUI_CHECKVERSION();
-    ImGui::CreateContext();
+    context_ = ImGui::CreateContext();
+    // CreateContext restores the previous context when one exists, so the
+    // backend init below must point at this client's own context.
+    ImGui::SetCurrentContext( context_ );
 
 #if defined(MP_SERVER)
     // The ncurses Init allocates the shared Imtui data (which owns the TScreen)
@@ -130,6 +133,7 @@ cataimgui::client::client()
 
 cataimgui::client::~client()
 {
+    ImGui::SetCurrentContext( context_ );
 #if defined(MP_SERVER)
     // The server allocates no ncurses state; ImTui_ImplText_Shutdown below
     // frees the Imtui data this client owns.
@@ -137,10 +141,15 @@ cataimgui::client::~client()
     ImTui_ImplNcurses_Shutdown();
 #endif
     ImTui_ImplText_Shutdown();
-    // DestroyContext runs the internal Shutdown and frees the context;
-    // calling ImGui::Shutdown alone leaks the context created in the
-    // constructor.
-    ImGui::DestroyContext();
+    // Destroy this client's own context, not whichever one is current: a seat's
+    // client can be destroyed while another seat is active.
+    ImGui::DestroyContext( context_ );
+    context_ = nullptr;
+}
+
+void cataimgui::client::make_current()
+{
+    ImGui::SetCurrentContext( context_ );
 }
 
 void cataimgui::client::new_frame( int display_buffer_w, int display_buffer_h )
@@ -338,7 +347,8 @@ cataimgui::client::client( const SDL_Renderer_Ptr &sdl_renderer, const SDL_Windo
     sdl_geometry( sdl_geometry )
 {
     IMGUI_CHECKVERSION();
-    ImGui::CreateContext();
+    context_ = ImGui::CreateContext();
+    ImGui::SetCurrentContext( context_ );
     ImGuiIO &io = ImGui::GetIO();
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;     // Enable Keyboard Controls
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;      // Enable Gamepad Controls
@@ -504,9 +514,16 @@ cataimgui::client::~client()
 {
     // Reverse-order teardown: renderer backend, platform backend, context.
     // Skipping any one leaks that resource.
+    ImGui::SetCurrentContext( context_ );
     shutdown_renderer_backend();
     shutdown_platform_backend();
-    ImGui::DestroyContext();
+    ImGui::DestroyContext( context_ );
+    context_ = nullptr;
+}
+
+void cataimgui::client::make_current()
+{
+    ImGui::SetCurrentContext( context_ );
 }
 
 #if 0 and not TUI
