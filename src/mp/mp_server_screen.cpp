@@ -47,6 +47,28 @@ namespace
 // would be invisible rather than a screen leak -- but the invariant is what
 // keeps it coherent, not the fact that nobody reads it.
 mp_screen_grid fallback_grid( 80, 24 );
+mp_screen_grid fallback_base( 80, 24 );
+std::vector<uint8_t> fallback_imgui_covered;
+
+mp_screen_grid &active_base_grid()
+{
+    mp_session *const s = mp_active_session();
+    return s ? s->base_grid : fallback_base;
+}
+
+std::vector<uint8_t> &active_imgui_covered()
+{
+    mp_session *const s = mp_active_session();
+    return s ? s->imgui_covered : fallback_imgui_covered;
+}
+
+void ensure_imgui_covered( const int width, const int height )
+{
+    std::vector<uint8_t> &mask = active_imgui_covered();
+    if( mask.size() != static_cast<size_t>( width ) * static_cast<size_t>( height ) ) {
+        mask.assign( static_cast<size_t>( width ) * static_cast<size_t>( height ), 0 );
+    }
+}
 
 } // namespace
 
@@ -56,11 +78,46 @@ mp_screen_grid &mp_server_grid()
     return s ? s->grid : fallback_grid;
 }
 
+mp_screen_grid &mp_server_base_grid()
+{
+    return active_base_grid();
+}
+
+void mp_server_imgui_begin()
+{
+    mp_screen_grid &grid = mp_server_grid();
+    mp_screen_grid &base = active_base_grid();
+    ensure_imgui_covered( grid.width(), grid.height() );
+    std::vector<uint8_t> &mask = active_imgui_covered();
+    for( int y = 0; y < grid.height(); ++y ) {
+        for( int x = 0; x < grid.width(); ++x ) {
+            const size_t index = static_cast<size_t>( y ) * grid.width() + x;
+            if( mask[index] != 0 ) {
+                grid.set( x, y, base.at( x, y ) );
+                mask[index] = 0;
+            }
+        }
+    }
+}
+
+void mp_server_imgui_cell( const int x, const int y, const mp_cell &cell )
+{
+    mp_screen_grid &grid = mp_server_grid();
+    if( x < 0 || y < 0 || x >= grid.width() || y >= grid.height() ) {
+        return;
+    }
+    ensure_imgui_covered( grid.width(), grid.height() );
+    grid.set( x, y, cell );
+    active_imgui_covered()[static_cast<size_t>( y ) * grid.width() + x] = 1;
+}
+
 void mp_server_set_terminal_size( const int width, const int height )
 {
     // resize() blanks the screen and marks every row dirty, so the next flush
     // always carries a full redraw.
     mp_server_grid().resize( width, height );
+    mp_server_base_grid().resize( width, height );
+    active_imgui_covered().clear();
 }
 
 void mp_server_blank_screens()
@@ -81,6 +138,8 @@ void mp_server_blank_screens()
         // so the next flush carries a full blank redraw; the game's own draw
         // then fills the grid from the windows that outlive the menu.
         session->grid.resize( session->grid.width(), session->grid.height() );
+        session->base_grid.resize( session->base_grid.width(), session->base_grid.height() );
+        session->imgui_covered.clear();
         // The join menu may have left a cached cursor under text that is about
         // to disappear; hide it until the game sets its own.
         if( session->cursor_visible ) {
@@ -116,10 +175,19 @@ void mp_server_blit_row( const int x0, const int y, const std::vector<mp_cell> &
     // here made writes and reads disagree -- the row arrived, was dropped, and
     // the reader got a blank cell back out of a grid nobody had written to.
     mp_screen_grid &grid = mp_server_grid();
+    mp_screen_grid &base = active_base_grid();
     for( size_t i = 0; i < cells.size(); ++i ) {
         // set() ignores out-of-range writes, which is exactly the clipping
         // curses applies when a window is drawn past the edge of the screen.
-        grid.set( x0 + static_cast<int>( i ), y, cells[i] );
+        const int x = x0 + static_cast<int>( i );
+        grid.set( x, y, cells[i] );
+        base.set( x, y, cells[i] );
+        ensure_imgui_covered( grid.width(), grid.height() );
+        if( x >= 0 && y >= 0 && x < grid.width() && y < grid.height() ) {
+            // A newer curses cell outranks the last imgui frame; the next
+            // imgui frame re-overlays if its menu is still open.
+            active_imgui_covered()[static_cast<size_t>( y ) * grid.width() + x] = 0;
+        }
     }
 }
 
@@ -438,6 +506,8 @@ void mp_server_flush_scenes_all()
 void mp_server_reset_for_test()
 {
     fallback_grid.resize( 80, 24 );
+    fallback_base.resize( 80, 24 );
+    fallback_imgui_covered.clear();
     mp_server_input_reset_for_test();
     mp_server_log_reset_for_test();
 }

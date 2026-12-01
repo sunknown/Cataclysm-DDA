@@ -24,6 +24,17 @@ constexpr size_t MP_SCREEN_BACKLOG_BYTES = 512u * 1024u;
 // size stdscr from.
 mp_screen_grid &mp_server_grid();
 
+// The curses layer under the imgui overlay: the same cells without any imgui
+// glyphs. mp_server_blit_row() updates it together with the grid.
+mp_screen_grid &mp_server_base_grid();
+
+// Start an imgui frame: restore every cell the previous overlay covered from
+// the base layer, so a menu that closed leaves no glyphs behind.
+void mp_server_imgui_begin();
+
+// Write one imgui glyph into the grid and remember the cell as covered.
+void mp_server_imgui_cell( int x, int y, const mp_cell &cell );
+
 void mp_server_set_terminal_size( int width, int height );
 
 // Blanks every connected session's screen and marks it fully dirty. The join

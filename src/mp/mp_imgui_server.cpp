@@ -64,51 +64,47 @@ void mp_imgui_draw_screen()
     const int grid_width = mp_server_grid().width();
     const int grid_height = mp_server_grid().height();
 
-    std::vector<mp_cell> row;
-    row.reserve( grid_width );
+    // Restore whatever the previous frame's overlay covered. A menu that
+    // closed draws nothing here, so its cells come back from the curses layer
+    // instead of lingering over the map (OB-18).
+    mp_server_imgui_begin();
+
     for( int y = 0; y < screen.ny && y < grid_height; ++y ) {
-        row.clear();
         for( int x = 0; x < screen.nx && x < grid_width; ++x ) {
             const ImTui::TCell &cell = screen.data[y * screen.nx + x];
             if( cell.ch == 0 ) {
                 // The text renderer writes only the cells an imgui window
-                // touched; everything else stays at zero from the per-frame
-                // clear. Carrying the current grid cell through leaves the
-                // curses content underneath intact, the same layering the TUI
-                // backend gets by drawing its imgui windows on top of the
-                // game's curses windows. Writing the identical value is also
-                // what keeps an untouched row from being marked dirty.
-                row.push_back( mp_server_grid().at( x, y ) );
+                // touched; the rest stay zero from the per-frame clear and
+                // keep the base layer underneath.
                 continue;
             }
             mp_cell out;
             out.ch = utf32_to_utf8( cell.ch );
             out.fg = cell.fg;
             out.bg = cell.bg;
-            row.push_back( out );
+            mp_server_imgui_cell( x, y, out );
             // ImGui draws after the terrain, so its glyphs are text over the
-            // 3D view. Cells the renderer left at zero are carried through
-            // above and must not become a mask.
+            // 3D view. Cells the renderer left at zero keep the base and must
+            // not become a mask.
             mp_scene_mask_note( static_cast<uint16_t>( x ), static_cast<uint16_t>( y ),
                                 1, 1, 0 );
             if( cell.chwidth > 1 ) {
                 // A double-width glyph claims the next column as an empty
                 // continuation cell, exactly how cursesport lays them out. The
                 // text renderer leaves the TScreen's own continuation columns
-                // unfilled, so skip them after writing ours.
+                // unfilled, so write ours after the base glyph.
                 if( x + 1 < grid_width ) {
                     mp_cell continuation;
                     continuation.ch.clear(); // empty ch marks the second column
                     continuation.fg = cell.fg;
                     continuation.bg = cell.bg;
-                    row.push_back( continuation );
+                    mp_server_imgui_cell( x + 1, y, continuation );
                     mp_scene_mask_note( static_cast<uint16_t>( x + 1 ),
                                         static_cast<uint16_t>( y ), 1, 1, 0 );
                 }
                 x += cell.chwidth - 1;
             }
         }
-        mp_server_blit_row( 0, y, row );
     }
 }
 

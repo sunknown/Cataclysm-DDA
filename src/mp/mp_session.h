@@ -30,6 +30,11 @@ struct mp_session {
     std::shared_ptr<mp_transport> transport;
     // What this client's screen looks like, with per-row dirty tracking.
     mp_screen_grid grid{ 80, 24 };
+    // The curses layer under the imgui overlay. ImGui writes only to `grid`
+    // and remembers which cells it covered; restoring the base when a menu
+    // closes is what stops its DescribeView lingering over the map (OB-18).
+    mp_screen_grid base_grid{ 80, 24 };
+    std::vector<uint8_t> imgui_covered;
     int cursor_x = 0;
     int cursor_y = 0;
     bool cursor_visible = false;
